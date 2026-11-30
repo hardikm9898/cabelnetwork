@@ -4,7 +4,7 @@ import { Platform, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useApp } from '../lib/app-state';
 import { PinPad } from '../components/PinPad';
-import { Button, C, T } from '../components/ui';
+import { Button, C, Logo, T } from '../components/ui';
 
 export default function Unlock() {
   const { unlock, unlockWithBiometrics, signOut, t } = useApp();
@@ -39,9 +39,7 @@ export default function Unlock() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.canvas, justifyContent: 'center', padding: 20, gap: 24 }}>
       <View style={{ alignItems: 'center', gap: 6 }}>
-        <T size={24} weight="800" style={{ color: C.brand }}>
-          {t('appName')}
-        </T>
+        <Logo width={200} />
         <T size={18}>{t('enterPin')}</T>
         {message && <T style={{ color: C.danger }}>{message}</T>}
       </View>

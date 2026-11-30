@@ -43,7 +43,7 @@ export type SettingKey = keyof typeof SETTINGS_SCHEMAS;
 export type SettingValue<K extends SettingKey> = z.infer<(typeof SETTINGS_SCHEMAS)[K]>;
 
 export const SETTINGS_DEFAULTS: { [K in SettingKey]: SettingValue<K> } = {
-  'business.profile': { name: 'Cable Network' },
+  'business.profile': { name: 'NB Group' },
   'customers.duplicateRules': { mobile: 'warn', stb: 'block' },
   'field.gpsCheckIn': { enabled: false },
   'payments.rules': { maxAmount: '100000.00', agentMaxBackdateDays: 7, duplicateWindowMinutes: 10 },

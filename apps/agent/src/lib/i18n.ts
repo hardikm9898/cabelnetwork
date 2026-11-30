@@ -6,7 +6,7 @@
 export type Lang = 'en' | 'gu';
 
 const en = {
-  appName: 'Cable Collect',
+  appName: 'NB Group',
   signIn: 'Sign in',
   mobile: 'Mobile number',
   password: 'Password',
@@ -270,7 +270,7 @@ const en = {
 export type Key = keyof typeof en;
 
 const gu: Partial<Record<Key, string>> = {
-  appName: 'કેબલ કલેક્ટ',
+  appName: 'NB Group',
   signIn: 'સાઇન ઇન',
   mobile: 'મોબાઇલ નંબર',
   password: 'પાસવર્ડ',

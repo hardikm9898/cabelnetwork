@@ -109,7 +109,7 @@ export function NewSocietyForm({ onCreated, onCancel, initialName = '' }: { onCr
 
   const sorted = [...(areas.data ?? [])].sort((a, b) => Number(b.ownerAgentId === me?.id) - Number(a.ownerAgentId === me?.id) || a.name.localeCompare(b.name));
   return (
-    <Card testID="new-society-form" style={{ backgroundColor: C.brandSoft, borderColor: '#99f6e4' }}>
+    <Card testID="new-society-form" style={{ backgroundColor: C.brandSoft, borderColor: C.brandLine }}>
       <T weight="700">{t('newSociety')}</T>
       <Field testID="new-society-name" label={t('societyName')} value={name} onChangeText={setName} maxLength={120} autoFocus />
       <T size={14} weight="600">

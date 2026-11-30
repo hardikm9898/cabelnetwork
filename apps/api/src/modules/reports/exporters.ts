@@ -49,7 +49,7 @@ export function totalsOf(columns: ReportColumn[], rows: Record<string, unknown>[
 
 export async function toXlsx(title: string, filters: string, columns: ReportColumn[], rows: Record<string, unknown>[]): Promise<Buffer> {
   const wb = new Workbook();
-  wb.creator = 'Cable Network';
+  wb.creator = 'NB Group';
   wb.created = new Date();
   const ws = wb.addWorksheet(title.slice(0, 31));
   ws.addRow([title]).font = { bold: true, size: 14 };

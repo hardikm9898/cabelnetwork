@@ -1,6 +1,7 @@
 import { ReactNode, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,9 +19,11 @@ import { useApp } from '../lib/app-state';
 
 /** Design tokens (match the admin web brand). Large touch targets for one-handed field use. */
 export const C = {
-  brand: '#0f766e',
-  brandDark: '#115e59',
-  brandSoft: '#f0fdfa',
+  // NB Group navy (from the logo). Red stays for dues and errors only.
+  brand: '#123a63',
+  brandDark: '#0b2846',
+  brandSoft: '#eef3f9',
+  brandLine: '#c9d7e8',
   ink: '#0f172a',
   muted: '#64748b',
   line: '#e2e8f0',
@@ -45,6 +48,12 @@ export function Screen({ children, scroll = true, padded = true }: { children: R
       {scroll ? <ScrollView keyboardShouldPersistTaps="handled">{body}</ScrollView> : <View style={{ flex: 1 }}>{body}</View>}
     </SafeAreaView>
   );
+}
+
+/** The NB Group logo (transparent PNG, 720×475). */
+export function Logo({ width = 220 }: { width?: number }) {
+  const { t } = useApp();
+  return <Image source={require('../../assets/images/logo.png')} accessibilityLabel={t('appName')} style={{ width, height: Math.round((width * 475) / 720), alignSelf: 'center' }} resizeMode="contain" />;
 }
 
 /** Shown whenever the phone has no internet (entries are saved on the phone meanwhile). */

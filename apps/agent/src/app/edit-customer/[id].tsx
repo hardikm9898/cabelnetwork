@@ -108,7 +108,7 @@ export default function EditCustomer() {
       <Field testID="edit-stb" label={t('stbNumber')} value={f.stbNumber} onChangeText={up('stbNumber')} autoCapitalize="characters" hint={t('stbEmptyHint')} />
       <Field testID="edit-mq" label={t('mqNumber')} value={f.mqNumber} onChangeText={up('mqNumber')} />
 
-      <Card style={{ backgroundColor: C.brandSoft, borderColor: '#99f6e4' }}>
+      <Card style={{ backgroundColor: C.brandSoft, borderColor: C.brandLine }}>
         <Field
           testID="edit-rate"
           label={t('monthlyCharge')}

@@ -47,7 +47,7 @@ async function sqlValue(query: string): Promise<string> {
 test.describe.serial('admin web', () => {
   test('field agents are turned away from the office site', async ({ page }) => {
     await signIn(page, state.agentMobile, state.agentPassword);
-    await expect(page.getByText('Please use the Cable Network agent app')).toBeVisible();
+    await expect(page.getByText('Please use the NB Group agent app')).toBeVisible();
   });
 
   test('customer lifecycle: create → bill → collect → receipt → reverse', async ({ page }) => {

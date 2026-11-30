@@ -50,7 +50,7 @@ export async function createApp(cfg: AppConfig): Promise<INestApplication> {
     const doc = SwaggerModule.createDocument(
       app,
       new DocumentBuilder()
-        .setTitle('Cable Network API')
+        .setTitle('NB Group API')
         .setDescription('Subscription, billing and field-collection backend. All responses use { data, meta? } / { error }.')
         .setVersion('1')
         .addBearerAuth()

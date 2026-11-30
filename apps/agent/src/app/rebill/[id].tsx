@@ -126,7 +126,7 @@ export default function Rebill() {
       <T weight="700">{t('rebillFrom')}</T>
       <Chips<string> testIDPrefix="rebill-from" value={from} onChange={setFrom} options={months.map((m) => ({ value: m, label: m === thisMonth ? t('thisMonth') : monthName(m, true) }))} />
 
-      <Card style={{ backgroundColor: C.brandSoft, borderColor: '#99f6e4' }}>
+      <Card style={{ backgroundColor: C.brandSoft, borderColor: C.brandLine }}>
         <Field
           testID="rebill-rate"
           label={`${t('monthlyCharge')} *`}

@@ -1,6 +1,5 @@
 import { FormEvent, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
-import { ClipboardList } from 'lucide-react';
 import { ApiError, api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { Button, ErrorNote, Field, Input, PASSWORD_HINT, PasswordInput } from '../components/ui';
@@ -32,14 +31,10 @@ export function LoginPage() {
   return (
     <div className="grid min-h-full place-items-center p-4">
       <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-2xl border border-line bg-white p-6 shadow-sm">
-        <div className="flex items-center gap-2">
-          <div className="grid size-9 place-items-center rounded-xl bg-brand-700 text-white">
-            <ClipboardList className="size-5" aria-hidden />
-          </div>
-          <div>
-            <h1 className="text-lg font-semibold">Cable Network</h1>
-            <p className="text-xs text-muted">Admin sign in</p>
-          </div>
+        <div className="flex flex-col items-center gap-1">
+          <img src="/logo.png" alt="NB Group" className="h-auto w-56" />
+          <h1 className="sr-only">NB Group</h1>
+          <p className="text-xs text-muted">Office sign in</p>
         </div>
         <Field label="Mobile number">
           {(id) => <Input id={id} inputMode="tel" autoComplete="username" value={mobile} onChange={(e) => setMobile(e.target.value)} required autoFocus />}

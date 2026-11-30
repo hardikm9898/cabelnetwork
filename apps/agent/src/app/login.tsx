@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useApp } from '../lib/app-state';
-import { Button, C, Chips, ErrorBox, Field, T } from '../components/ui';
+import { Button, C, Chips, ErrorBox, Field, Logo } from '../components/ui';
 
 export default function Login() {
   const { signIn, t, lang, setLang } = useApp();
@@ -27,9 +27,7 @@ export default function Login() {
     <SafeAreaView style={{ flex: 1, backgroundColor: C.brand }}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'center', padding: 20 }}>
         <View style={{ backgroundColor: '#fff', borderRadius: 20, padding: 20, gap: 14 }}>
-          <T size={24} weight="800">
-            {t('appName')}
-          </T>
+          <Logo width={230} />
           <Chips
             value={lang}
             onChange={setLang}

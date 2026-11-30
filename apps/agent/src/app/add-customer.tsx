@@ -114,7 +114,7 @@ export default function AddCustomer() {
       <Field testID="add-stb" label={t('stbNumber')} value={f.stbNumber} onChangeText={up('stbNumber')} autoCapitalize="characters" editable={!locked} />
       <Field testID="add-mq" label={t('mqNumber')} value={f.mqNumber} onChangeText={up('mqNumber')} editable={!locked} />
 
-      <Card style={{ backgroundColor: C.brandSoft, borderColor: '#99f6e4' }}>
+      <Card style={{ backgroundColor: C.brandSoft, borderColor: C.brandLine }}>
         <Field
           testID="add-rate"
           label={t('monthlyCharge')}

@@ -7,7 +7,6 @@ import {
   Bell,
   CloudOff,
   CalendarClock,
-  ClipboardList,
   FileSpreadsheet,
   FileBarChart,
   FileText,
@@ -146,10 +145,8 @@ export function AppShell({ children }: { children?: ReactNode }) {
     <div className="flex h-full">
       <aside className="hidden w-60 shrink-0 flex-col border-r border-line bg-white lg:flex">
         <div className="flex h-14 items-center gap-2 border-b border-line px-5">
-          <div className="grid size-7 place-items-center rounded-lg bg-brand-700 text-white">
-            <ClipboardList className="size-4" aria-hidden />
-          </div>
-          <span className="font-semibold">Cable Network</span>
+          <img src="/logo-mark.png" alt="" className="h-8 w-auto" />
+          <span className="font-semibold">NB Group</span>
         </div>
         <div className="flex-1 overflow-y-auto">{nav}</div>
       </aside>

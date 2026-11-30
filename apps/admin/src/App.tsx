@@ -35,7 +35,7 @@ function Protected({ children }: { children: ReactNode }) {
     return (
       <div className="grid min-h-full place-items-center p-6">
         <Card title="Agent account">
-          <p className="max-w-sm text-sm text-muted">This website is for the office. Please use the Cable Network agent app on your phone.</p>
+          <p className="max-w-sm text-sm text-muted">This website is for the office. Please use the NB Group agent app on your phone.</p>
         </Card>
       </div>
     );
