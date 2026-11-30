@@ -134,6 +134,18 @@ export class CustomerFinanceController {
     return this.subscriptions.setMonthlyCharge(id, body, user);
   }
 
+  /**
+   * Re-bill from a month for this customer (agents: their own customers): the live plan is
+   * re-billed; a customer never billed starts billing that month.
+   */
+  @RequirePermissions('billing:rebill')
+  @Idempotent()
+  @Post('rebill')
+  @HttpCode(200)
+  rebill(@CurrentUser() user: AuthUser, @Param('customerId', ParseUUIDPipe) id: string, @ZodBody(rebillRequest) body: RebillRequest) {
+    return this.billing.rebillCustomer(id, body, user);
+  }
+
   @RequirePermissions('billing:manage')
   @Post('subscription')
   createSubscription(
@@ -198,7 +210,7 @@ export class SubscriptionsController {
   ) {}
 
   /** New monthly charge from a past month, bills already made included (cancelled and raised again). */
-  @RequirePermissions('billing:manage')
+  @RequirePermissions('billing:rebill')
   @Idempotent()
   @Post('rebill')
   @HttpCode(200)

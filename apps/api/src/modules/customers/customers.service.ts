@@ -14,6 +14,7 @@ import { Page } from '../../common/http';
 import type { AuthUser } from '../../common/request-context';
 import { AuditService } from '../core/audit.service';
 import { SettingsService } from '../core/settings.service';
+import { NotificationsService } from '../core/notifications.service';
 import { AssignmentsService } from '../assignments/assignments.service';
 import { CustomerAccessService } from './customer-access.service';
 import { SubscriptionsService } from '../finance/subscriptions.service';
@@ -35,6 +36,7 @@ export class CustomersService {
     private readonly assignments: AssignmentsService,
     private readonly access: CustomerAccessService,
     private readonly subscriptions: SubscriptionsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -289,8 +291,10 @@ export class CustomersService {
           .execute();
       }
 
-      const changes = input.agentId
-        ? await this.assignments.assignPermanent(trx, [created.id], input.agentId, actor.id, 'Assigned at customer creation')
+      // A customer added by an agent is that agent's customer (whatever the area default is).
+      const agentId = actor.role === 'AGENT' ? actor.id : input.agentId;
+      const changes = agentId
+        ? await this.assignments.assignPermanent(trx, [created.id], agentId, actor.id, actor.role === 'AGENT' ? 'Added by the agent in the app' : 'Assigned at customer creation')
         : await this.assignments.applyAreaDefault(trx, [created.id], actor.id, 'Area default at customer creation');
       await this.assignments.afterPermanentChanges(trx, changes, 'New customer', 'assignment.initial');
       if (changes.length === 0) {
@@ -299,6 +303,14 @@ export class CustomersService {
 
       const detail = await this.detail(trx, created.id);
       await this.audit.record(trx, { action: 'customer.create', entityType: 'customer', entityId: created.id, after: detail });
+      if (actor.role === 'AGENT') {
+        await this.notifications.notifyOffice(trx, {
+          type: 'CUSTOMER_ADDED_BY_AGENT',
+          title: 'New customer added by agent',
+          body: `${actor.fullName} added ${detail.name} (${detail.customerCode})${detail.society ? `, ${detail.society.name}` : ''}`,
+          data: { customerId: created.id },
+        });
+      }
       return { customer: detail, warnings };
     });
   }

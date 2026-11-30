@@ -220,6 +220,7 @@ export default function CustomerScreen() {
           <Button testID="edit-customer-button" title={`✎ ${t('edit')}`} variant="secondary" onPress={() => router.push({ pathname: '/edit-customer/[id]', params: { id: c.id } })} />
         </View>
       </Row>
+      <Button testID="rebill-button" title={`↻ ${t('rebill')}`} variant="secondary" onPress={() => router.push({ pathname: '/rebill/[id]', params: { id: c.id } })} />
 
       <MonthGrid bills={c.bills ?? []} today={today} />
 

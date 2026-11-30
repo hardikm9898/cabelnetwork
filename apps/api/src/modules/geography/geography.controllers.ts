@@ -42,10 +42,14 @@ export class AreasController {
     return this.geo.getArea(id);
   }
 
-  @RequirePermissions('areas:manage')
+  /** An agent who adds an area becomes its default agent (the office can change that). */
+  @RequirePermissions('areas:create')
   @Post()
-  create(@CurrentUser() user: AuthUser, @ZodBody(createAreaRequest) body: CreateAreaRequest) {
-    return this.geo.createArea(body, user);
+  async create(@CurrentUser() user: AuthUser, @ZodBody(createAreaRequest) body: CreateAreaRequest) {
+    const area = await this.geo.createArea(body, user);
+    if (user.role !== 'AGENT') return area;
+    await this.assignments.setAreaOwner(area.id, { agentId: user.id, reason: 'Area added by the agent in the app', applyToManualOverrides: false }, user.id);
+    return { ...area, ownerAgentId: user.id, ownerAgentName: user.fullName };
   }
 
   @RequirePermissions('areas:manage')
@@ -90,7 +94,7 @@ export class SocietiesController {
     return this.geo.getSociety(id);
   }
 
-  @RequirePermissions('societies:manage')
+  @RequirePermissions('societies:create')
   @Post()
   create(@CurrentUser() user: AuthUser, @ZodBody(createSocietyRequest) body: CreateSocietyRequest) {
     return this.geo.createSociety(body, user);

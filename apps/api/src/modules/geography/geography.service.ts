@@ -11,6 +11,7 @@ import { DATABASE, Database } from '../../db/database';
 import { badRequest, conflict, notFound } from '../../common/errors';
 import type { AuthUser } from '../../common/request-context';
 import { AuditService } from '../core/audit.service';
+import { NotificationsService } from '../core/notifications.service';
 import { AssignmentsService } from '../assignments/assignments.service';
 
 @Injectable()
@@ -19,6 +20,7 @@ export class GeographyService {
     @Inject(DATABASE) private readonly db: Database,
     private readonly audit: AuditService,
     private readonly assignments: AssignmentsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -87,6 +89,9 @@ export class GeographyService {
         .returningAll()
         .executeTakeFirstOrThrow();
       await this.audit.record(trx, { action: 'area.create', entityType: 'area', entityId: area.id, after: area });
+      if (actor.role === 'AGENT') {
+        await this.notifications.notifyOffice(trx, { type: 'AREA_ADDED_BY_AGENT', title: 'New area added by agent', body: `${actor.fullName} added the area ${area.name}`, data: { areaId: area.id } });
+      }
       return area;
     });
   }
@@ -166,6 +171,9 @@ export class GeographyService {
         .returningAll()
         .executeTakeFirstOrThrow();
       await this.audit.record(trx, { action: 'society.create', entityType: 'society', entityId: society.id, after: society });
+      if (actor.role === 'AGENT') {
+        await this.notifications.notifyOffice(trx, { type: 'SOCIETY_ADDED_BY_AGENT', title: 'New society added by agent', body: `${actor.fullName} added the society ${society.name}`, data: { societyId: society.id } });
+      }
       return society;
     });
   }

@@ -22,6 +22,7 @@ import { Page } from '../../common/http';
 import type { AuthUser } from '../../common/request-context';
 import { AuditService } from '../core/audit.service';
 import { SettingsService } from '../core/settings.service';
+import { NotificationsService } from '../core/notifications.service';
 import { CustomerAccessService } from '../customers/customer-access.service';
 import { AlertsService } from './alerts.service';
 import { LedgerService } from './ledger.service';
@@ -47,6 +48,7 @@ export class BillingService {
     private readonly audit: AuditService,
     private readonly access: CustomerAccessService,
     private readonly settings: SettingsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -247,6 +249,8 @@ export class BillingService {
     const prepared = await this.db.transaction().execute(async (trx) => {
       const head = await trx.selectFrom('customerSubscriptions').select('customerId').where('id', '=', subscriptionId).executeTakeFirst();
       if (!head) throw notFound('SUBSCRIPTION_NOT_FOUND', 'Subscription not found');
+      // Agents: only their own customers.
+      await this.access.assertCanAccess(actor, head.customerId, trx);
       await this.ledger.lockCustomer(trx, head.customerId);
       const sub = await this.subscriptions.lock(trx, subscriptionId);
       if (sub.status === 'ENDED') throw conflict('SUBSCRIPTION_ENDED', 'Billing has ended for this customer; start billing again first');
@@ -293,14 +297,59 @@ export class BillingService {
         after: { monthlyRate: input.monthlyRate, effectiveFrom: from, startDate: start },
         reason: input.reason,
       });
-      return { customerId: sub.customerId, cancelled: bills.length, from };
+      return { customerId: sub.customerId, cancelled: bills.length, cancelledTotal: fromPaise(bills.reduce((a, b) => a + toPaise(b.total), 0n)), from };
     });
-    const billed = await this.billSubscription(subscriptionId, today, null, actor.id);
-    await this.db.transaction().execute(async (trx) => {
-      await this.ledger.lockCustomer(trx, prepared.customerId);
-      await this.ledger.allocate(trx, prepared.customerId, actor.id);
-    });
+    const billed = await this.billNow(subscriptionId, prepared.customerId, actor);
+    if (actor.role === 'AGENT') await this.tellOfficeAboutRebill(prepared.customerId, input, prepared.from, prepared.cancelled, prepared.cancelledTotal, actor);
     return { from: prepared.from, cancelled: prepared.cancelled, created: billed.created, subscription: await this.subscriptions.describe(this.db, subscriptionId) };
+  }
+
+  /**
+   * Re-bill for a customer (the agent app works with customers, not subscriptions). A customer
+   * who was never billed gets a plan starting that month (next month at the latest) and the
+   * months up to today are billed at once. A customer whose billing has ended is left to the
+   * office, so months billed by the old plan cannot be billed twice.
+   */
+  async rebillCustomer(customerId: string, input: RebillRequest, actor: AuthUser) {
+    await this.access.assertCanAccess(actor, customerId);
+    const subs = await this.db.selectFrom('customerSubscriptions').select(['id', 'status']).where('customerId', '=', customerId).orderBy('createdAt', 'desc').execute();
+    const live = subs.find((x) => x.status !== 'ENDED');
+    if (live) return this.rebill(live.id, input, actor);
+    if (subs.length > 0) throw conflict('SUBSCRIPTION_ENDED', 'Billing has ended for this customer; the office starts it again');
+
+    const today = businessDateOf(new Date());
+    const startDate = `${input.effectiveFrom.slice(0, 7)}-01`;
+    if (startDate > addMonths(`${today.slice(0, 7)}-01`, 1)) throw unprocessable('START_TOO_LATE', 'Billing can start next month at the latest');
+    const sub = await this.subscriptions.create(
+      customerId,
+      { monthlyRate: input.monthlyRate, startDate, billingIntervalMonths: 1, billingTiming: 'ADVANCE', billingMode: 'AUTO', notes: null },
+      actor,
+    );
+    const billed = startDate <= today ? await this.billNow(sub.id, customerId, actor) : { created: 0 };
+    if (actor.role === 'AGENT') await this.tellOfficeAboutRebill(customerId, input, startDate, 0, '0.00', actor);
+    return { from: startDate, cancelled: 0, created: billed.created, subscription: await this.subscriptions.describe(this.db, sub.id) };
+  }
+
+  /** Bills every month due up to today, then applies money already paid (oldest bill first). */
+  private async billNow(subscriptionId: string, customerId: string, actor: AuthUser) {
+    const billed = await this.billSubscription(subscriptionId, businessDateOf(new Date()), null, actor.id);
+    await this.db.transaction().execute(async (trx) => {
+      await this.ledger.lockCustomer(trx, customerId);
+      await this.ledger.allocate(trx, customerId, actor.id);
+    });
+    return billed;
+  }
+
+  private async tellOfficeAboutRebill(customerId: string, input: RebillRequest, from: string, cancelled: number, cancelledTotal: string, actor: AuthUser) {
+    const c = await this.db.selectFrom('customers').select(['name', 'customerCode']).where('id', '=', customerId).executeTakeFirstOrThrow();
+    await this.notifications.notifyOffice(this.db, {
+      type: 'REBILLED_BY_AGENT',
+      title: 'Re-billed by agent',
+      body:
+        `${actor.fullName} billed ${c.name} (${c.customerCode}) at ₹${fromPaise(toPaise(input.monthlyRate))}/month from ${from}` +
+        `${cancelled ? ` (${cancelled} old bill(s) of ₹${cancelledTotal} cancelled)` : ''}: ${input.reason}`,
+      data: { customerId },
+    });
   }
 
   /** Manual invoice for a MANUAL-mode subscription (admin chooses the period). */

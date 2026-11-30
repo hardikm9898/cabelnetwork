@@ -111,6 +111,14 @@ export default function Home() {
           <Button testID="go-list" title={t('todaysList')} onPress={() => router.push('/customers')} />
           <Row style={{ gap: 10 }}>
             <View style={{ flex: 1 }}>
+              <Button testID="go-add-customer" title={`+ ${t('addCustomer')}`} variant="secondary" onPress={() => router.push('/add-customer')} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button testID="go-places" title={t('societiesAreas')} variant="secondary" onPress={() => router.push('/places')} />
+            </View>
+          </Row>
+          <Row style={{ gap: 10 }}>
+            <View style={{ flex: 1 }}>
               <Button title={t('followUps')} variant="secondary" onPress={() => router.push('/followups')} />
             </View>
             <View style={{ flex: 1 }}>

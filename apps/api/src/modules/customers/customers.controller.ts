@@ -53,7 +53,8 @@ export class CustomersController {
     return this.customers.assignmentHistory(id, user);
   }
 
-  @RequirePermissions('customers:manage')
+  /** Office: assigned to the area default (or the chosen agent). Agents: assigned to themselves. */
+  @RequirePermissions('customers:create')
   @Post()
   create(@CurrentUser() user: AuthUser, @ZodBody(createCustomerRequest) body: CreateCustomerRequest) {
     return this.customers.create(body, user);

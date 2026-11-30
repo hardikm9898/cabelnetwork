@@ -24,11 +24,14 @@ A local cable TV operator in the Chandlodia / Gota area of Ahmedabad (per the cu
 |---|---|---|---|
 | Dashboard (business-wide) | ✓ | ✓ | own only |
 | Customers: view | all | all | assigned (incl. temporary) |
-| Customers: create/deactivate/delete | ✓ | ✓ | ✗ |
+| Customers: create | ✓ | ✓ | ✓ — assigned to the agent who adds it; the office is notified (owner's request 2026-11-30) |
+| Customers: deactivate/delete | ✓ | ✓ | ✗ |
 | Customers: edit details (name, mobiles, address, ID, STB/MQ, notes) | ✓ | ✓ | assigned customers (not the society; owner's request 2026-11-24) |
 | Monthly charge (from the next bill) | ✓ | ✓ | assigned customers; the office is notified |
 | Billing config (terms, suspensions, back-dated rates) | ✓ | ✓ | ✗ |
-| Areas, societies, agents | ✓ | ✓ | ✗ |
+| Re-bill from a month (cancel bills from then on, bill again at a new charge) | ✓ | ✓ | assigned customers, within the admin limit per customer per day; the office is notified (2026-11-30) |
+| Areas, societies: add | ✓ | ✓ | ✓ — an agent who adds an area becomes its default agent; the office is notified (2026-11-30) |
+| Areas, societies: change/delete; agents | ✓ | ✓ | ✗ |
 | Assign / temporarily reassign | ✓ | ✓ | ✗ (cannot self-assign) |
 | Record payment | any customer | any customer | assigned customers |
 | Verify UPI / cheque | ✓ | ✓ | ✗ |

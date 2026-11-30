@@ -177,7 +177,10 @@ describe('authorization rules', () => {
     const agent = await createAgent(h, 'AUTHZ1');
     const c = h.as(agent.token);
     expect((await c.get('/api/v1/agents')).status).toBe(403);
-    expect((await c.post('/api/v1/customers', {})).status).toBe(403);
+    // Agents may add customers (their own) since 2026-11-30, but not delete or move them.
+    expect((await c.post(`/api/v1/customers/${randomUUID()}/delete`, { reason: 'not mine' })).status).toBe(403);
+    expect((await c.post('/api/v1/customers/bulk-delete', {})).status).toBe(403);
+    expect((await c.post(`/api/v1/subscriptions/${randomUUID()}/end`, {})).status).toBe(403);
     expect((await c.post('/api/v1/assignments/permanent', { agentId: agent.id, customerIds: [randomUUID()], reason: 'self assign' })).status).toBe(403);
     expect((await c.post('/api/v1/assignments/temporary', {})).status).toBe(403);
     expect((await c.get('/api/v1/audit-logs')).status).toBe(403);

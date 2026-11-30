@@ -12,11 +12,14 @@ export const PERMISSIONS = [
   'agents:manage',
   'areas:read',
   'areas:manage',
+  'areas:create', // add an area (agents: they become its default agent)
   'societies:read',
   'societies:manage',
+  'societies:create', // add a society
   'customers:read:all',
   'customers:read:assigned',
   'customers:manage',
+  'customers:create', // add a customer (agents: assigned to themselves)
   'customers:edit', // change a customer's details (agents: their own customers, not the society)
   'assignments:read',
   'assignments:manage',
@@ -29,6 +32,7 @@ export const PERMISSIONS = [
   'billing:read',
   'billing:manage', // subscriptions, rates, suspensions, manual invoices, billing runs, invoice cancellation
   'billing:rate', // set a customer's monthly charge from the next bill (agents: their own customers)
+  'billing:rebill', // re-bill from a past month: cancel the bills from then on and bill again (agents: their own customers, within the admin limit)
   'payments:record', // record a payment for a customer the caller may access
   'payments:read:all',
   'payments:verify', // confirm / fail pending UPI, bank, cheque payments
@@ -52,10 +56,13 @@ const ADMIN_PERMISSIONS: readonly Permission[] = [
   'agents:manage',
   'areas:read',
   'areas:manage',
+  'areas:create',
   'societies:read',
   'societies:manage',
+  'societies:create',
   'customers:read:all',
   'customers:manage',
+  'customers:create',
   'customers:edit',
   'assignments:read',
   'assignments:manage',
@@ -65,6 +72,7 @@ const ADMIN_PERMISSIONS: readonly Permission[] = [
   'billing:read',
   'billing:manage',
   'billing:rate',
+  'billing:rebill',
   'payments:record',
   'payments:read:all',
   'payments:verify',
@@ -82,8 +90,13 @@ const ADMIN_PERMISSIONS: readonly Permission[] = [
 const AGENT_PERMISSIONS: readonly Permission[] = [
   'customers:read:assigned',
   'customers:edit',
+  'customers:create',
   'billing:rate',
+  'billing:rebill',
+  'areas:read',
+  'areas:create',
   'societies:read',
+  'societies:create',
   'notifications:read:own',
   'payments:record',
   'cash:submit',

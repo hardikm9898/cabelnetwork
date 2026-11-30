@@ -35,6 +35,16 @@ export class NotificationsService {
       .execute();
   }
 
+  /** Every active office user (admins and super admins). */
+  async notifyOffice(db: Database, input: NotificationInput): Promise<void> {
+    const admins = await db.selectFrom('users').select('id').where('role', 'in', ['ADMIN', 'SUPER_ADMIN']).where('status', '=', 'ACTIVE').where('deletedAt', 'is', null).execute();
+    await this.notify(
+      db,
+      admins.map((u) => u.id),
+      input,
+    );
+  }
+
   async listForUser(userId: string, page: number, pageSize: number, unreadOnly: boolean) {
     let q = this.db.selectFrom('notifications').where('userId', '=', userId);
     if (unreadOnly) q = q.where('readAt', 'is', null);

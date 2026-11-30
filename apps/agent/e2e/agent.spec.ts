@@ -415,6 +415,76 @@ test.describe.serial('agent app', () => {
     await expect(visibleText(page, 'Deleted')).toBeVisible();
   });
 
+  test('add a customer in a new society of a new area, billed from last month', async ({ page }) => {
+    await start(page, 0);
+    const istMonth = (n: number) => {
+      const d = new Date(Date.now() + 5.5 * 3_600_000);
+      d.setUTCDate(1);
+      d.setUTCMonth(d.getUTCMonth() + n);
+      return d.toISOString().slice(0, 7);
+    };
+    const code = `E2E${Date.now() % 1_000_000}`;
+    await page.getByTestId('go-add-customer').click();
+    await page.getByTestId('add-name').fill('Kiran Patel');
+    await page.getByTestId('add-code').fill(code);
+    await page.getByTestId('add-mobile').fill('9898123450');
+    await page.getByTestId('society-search').fill('Shivalik Heights');
+    await page.getByTestId('add-society').click();
+    await expect(page.getByTestId('new-society-name')).toHaveValue('Shivalik Heights');
+    await page.getByTestId('area-new').click();
+    await page.getByTestId('new-area-name').fill(`Bopal ${code}`);
+    await page.getByTestId('save-area').click();
+    await expect(page.getByTestId('new-area-form')).toHaveCount(0);
+    await page.getByTestId('save-society').click();
+    await expect(page.getByTestId('picked-society')).toContainText('Shivalik Heights');
+    await page.getByTestId('add-address').fill('C-12 Shivalik Heights');
+    await page.getByTestId('add-stb').fill('307070260712340001');
+    await page.getByTestId('add-rate').fill('300');
+    await page.getByTestId(`bill-from-${istMonth(-1)}`).click();
+    await page.screenshot({ path: 'test-results/new-add-customer.png', fullPage: true });
+    await page.getByTestId('save-new-customer').click();
+    // Lands on the new customer, with both months billed.
+    await expect(page.getByTestId('customer-due').filter({ visible: true })).toHaveText('₹600.00');
+    const [row] = await query<{ id: string; agent_id: string; area_owner: string }>(
+      `SELECT c.id, ca.agent_id, aa.agent_id AS area_owner FROM customers c
+         JOIN customer_current_agent ca ON ca.customer_id = c.id
+         JOIN societies s ON s.id = c.society_id
+         JOIN area_agent_assignments aa ON aa.area_id = s.area_id AND aa.valid_during @> now()
+        WHERE c.customer_code = $1`,
+      [code],
+    );
+    expect(row!.agent_id).toBe(state.agents[0]!.id);
+    expect(row!.area_owner).toBe(state.agents[0]!.id);
+    const bills = await query<{ period_start: string }>(`SELECT to_char(period_start, 'YYYY-MM') AS period_start FROM invoices WHERE customer_id = $1 AND status <> 'CANCELLED' ORDER BY period_start`, [row!.id]);
+    expect(bills.map((b) => b.period_start)).toEqual([istMonth(-1), istMonth(0)]);
+    // The new society and area are listed.
+    await page.goto('/');
+    await enterPin(page); // reloading the app locks it
+    await page.getByTestId('go-places').click();
+    await expect(visibleText(page, `Bopal ${code}`)).toBeVisible();
+    await expect(visibleText(page, 'Shivalik Heights')).toBeVisible();
+  });
+
+  test('re-bill a customer from this month at a new charge', async ({ page }) => {
+    await start(page, 0);
+    const { id } = await openPendingCustomer(page);
+    await page.getByTestId('rebill-button').click();
+    await page.getByTestId('rebill-rate').fill('275');
+    await page.getByTestId('rebill-reason-reasonAgreedRate').click();
+    await page.screenshot({ path: 'test-results/new-rebill.png', fullPage: true });
+    await page.getByTestId('confirm-rebill').click();
+    await expect(page.getByTestId('rebill-done')).toContainText('₹275.00/month');
+    const live = await query<{ total: string }>(
+      `SELECT total::text FROM invoices WHERE customer_id = $1 AND kind = 'SUBSCRIPTION' AND status <> 'CANCELLED' ORDER BY period_start DESC LIMIT 1`,
+      [id],
+    );
+    expect(live[0]!.total).toBe('275.00');
+    const cancelled = await query<{ cancel_reason: string }>(`SELECT cancel_reason FROM invoices WHERE customer_id = $1 AND status = 'CANCELLED'`, [id]);
+    expect(cancelled.some((c) => c.cancel_reason.includes('Agreed a different charge'))).toBe(true);
+    await page.getByTestId('rebill-back').click();
+    await expect(page.getByTestId('rebill-button')).toBeVisible();
+  });
+
   test('switches to Gujarati', async ({ page }) => {
     await start(page, 0);
     await page.getByRole('button', { name: 'Profile' }).click();

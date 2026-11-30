@@ -1,6 +1,6 @@
-import { router } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { FlatList, RefreshControl, TextInput, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { formatDateIN } from '@cablenet/domain';
 import { useApp } from '../../lib/app-state';
@@ -102,6 +102,15 @@ export default function WorklistScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.canvas }} edges={['bottom', 'left', 'right']}>
+      <Stack.Screen
+        options={{
+          headerRight: () => (
+            <Pressable testID="list-add-customer" onPress={() => router.push('/add-customer')} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('addCustomer')}>
+              <Text style={{ color: '#fff', fontWeight: '700', fontSize: 16 }}>+ {t('add')}</Text>
+            </Pressable>
+          ),
+        }}
+      />
       <OfflineBanner />
       <SyncBar />
       <View style={{ padding: 12, gap: 10, backgroundColor: '#fff', borderBottomWidth: 1, borderColor: C.line }}>
