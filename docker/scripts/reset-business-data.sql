@@ -1,6 +1,7 @@
 -- Fresh start: deletes ALL business data, keeps the owner login(s) and business settings.
 --
--- Deleted: customers, connections, subscriptions, rates, bills, payments, receipts, refunds,
+-- Deleted: customers, connections, subscriptions, rates, internet plans
+--          (price list too), bills, payments, receipts, refunds,
 --          credit notes, ledger, cash handovers, visits, follow-ups, areas, societies,
 --          assignments, agents and office admins (every user except SUPER_ADMIN), devices,
 --          sessions (everyone is signed out), sync entries, imports, audit log, alerts,

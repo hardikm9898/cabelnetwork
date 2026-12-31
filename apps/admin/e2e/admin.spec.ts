@@ -324,6 +324,87 @@ test.describe.serial('admin web', () => {
     await expect(page.locator('tbody').getByText('₹275.00').first()).toBeVisible();
   });
 
+  test('internet: add a plan, sell it at a special price, collect for internet, change, renew and delete; the dashboard shows both', async ({ page }) => {
+    await signIn(page);
+    await nav(page, 'Internet');
+    await page.getByRole('tab', { name: 'Plans & prices' }).click();
+    await page.getByRole('button', { name: 'Add plan' }).click();
+    let dialog = page.getByRole('dialog', { name: 'Add internet plan' });
+    await dialog.getByLabel('Plan name').fill('Fiber');
+    await dialog.getByLabel('Speed (Mbps)').fill('100');
+    await dialog.getByLabel('Price for 6 months').fill('3000');
+    await dialog.getByLabel('Price for 1 year').fill('5500');
+    await dialog.getByRole('button', { name: 'Save plan' }).click();
+    await expect(page.getByRole('row').filter({ hasText: '100 Mbps' })).toHaveCount(2);
+    await page.screenshot({ path: 'test-results/internet-plans.png' });
+
+    // Sell from the customer page, cheaper than the price list. The customer also owes for cable.
+    const id = await sqlValue(`SELECT id::text AS v FROM customers WHERE name = 'Demo Customer 1'`);
+    const cable = await sqlValue(`SELECT outstanding::text AS v FROM customer_balances WHERE customer_id = '${id}'`);
+    await page.goto(`/customers/${id}`);
+    await page.getByRole('tab', { name: 'Internet' }).click();
+    await page.getByRole('button', { name: 'Sell internet plan' }).click();
+    dialog = page.getByRole('dialog', { name: 'Sell internet plan' });
+    const option = await dialog.getByLabel('Plan', { exact: false }).first().locator('option', { hasText: '6 months' }).getAttribute('value');
+    await dialog.locator('select').selectOption(option!);
+    await expect(dialog.getByLabel('Price for this customer')).toHaveValue('3000.00');
+    await dialog.getByLabel('Price for this customer').fill('2800');
+    await expect(dialog.getByTestId('internet-end')).not.toHaveText('—');
+    await expect(dialog.getByRole('checkbox')).toBeChecked();
+    await expect(dialog.getByTestId('next-bill-hint')).toContainText(`a new bill of ${formatInr('2800')} is made by itself`);
+    await page.screenshot({ path: 'test-results/internet-sell.png' });
+    await dialog.getByRole('button', { name: 'Sell plan' }).click();
+    await expect(page.getByText('Internet plan sold')).toBeVisible();
+    await expect(page.getByTestId('due-split')).toHaveText(`Cable ${formatInr(cable)} · Internet ${formatInr('2800')}`);
+
+    // Collect for internet: cable dues stay.
+    await page.getByRole('button', { name: 'Collect for internet' }).click();
+    await expect(page.getByLabel('Payment for')).toHaveValue('INTERNET');
+    await page.getByLabel('Amount received').fill('1000');
+    await page.screenshot({ path: 'test-results/internet-collect.png' });
+    await page.getByRole('button', { name: 'Record payment' }).click();
+    await expect(page.getByTestId('payment-success')).toContainText('Internet');
+    await page.goto(`/customers/${id}?tab=internet`);
+    await expect(page.getByTestId('due-split')).toHaveText(`Cable ${formatInr(cable)} · Internet ${formatInr('1800')}`);
+
+    // Correct the price, then renew (starts the day after) and delete the renewal.
+    await page.getByRole('button', { name: 'Edit', exact: true }).last().click();
+    dialog = page.getByRole('dialog', { name: 'Change internet plan' });
+    await dialog.getByLabel('Price for this customer').fill('2500');
+    await dialog.getByLabel('Reason for the change').fill('Agreed 2500');
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByText('Internet plan changed')).toBeVisible();
+    await expect(page.getByTestId('due-split')).toContainText(`Internet ${formatInr('1500')}`);
+    await page.getByRole('button', { name: 'Renew' }).click();
+    dialog = page.getByRole('dialog', { name: 'Renew internet plan' });
+    await expect(dialog.getByLabel('Price for this customer')).toHaveValue('2500.00');
+    await dialog.getByRole('button', { name: 'Renew plan' }).click();
+    await expect(page.getByText('Internet plan renewed')).toBeVisible();
+    await page.screenshot({ path: 'test-results/internet-customer.png', fullPage: true });
+    await page.getByRole('row').filter({ hasText: 'upcoming' }).getByRole('button', { name: 'Delete' }).click();
+    dialog = page.getByRole('dialog', { name: 'Delete internet plan' });
+    await dialog.getByRole('button', { name: 'Entered by mistake' }).click();
+    await dialog.getByRole('button', { name: 'Delete plan' }).click();
+    await expect(page.getByText('Internet plan deleted')).toBeVisible();
+    await expect(page.getByTestId('due-split')).toContainText(`Internet ${formatInr('1500')}`);
+    await page.getByRole('tab', { name: 'Payments' }).click();
+    await expect(page.getByText(`Internet ${formatInr('1000')}`).filter({ visible: true }).first()).toBeVisible();
+
+    await nav(page, 'Internet');
+    await expect(page.getByRole('row').filter({ hasText: 'Demo Customer 1' })).toContainText('100 Mbps');
+    await page.screenshot({ path: 'test-results/internet-list.png' });
+    await nav(page, 'Dashboard');
+    const row = page.getByTestId('services').getByRole('row').filter({ hasText: 'Internet' });
+    await expect(row).toContainText(formatInr('1000'));
+    await expect(row).toContainText(formatInr('1500'));
+    await page.waitForTimeout(1200); // chart animation
+    await page.screenshot({ path: 'test-results/internet-dashboard.png', fullPage: true });
+    await nav(page, 'Customers');
+    await page.getByLabel('Service').selectOption('BOTH');
+    await expect(page.locator('tbody').getByRole('row')).toHaveCount(1);
+    await page.screenshot({ path: 'test-results/internet-customers.png' });
+  });
+
   test('Excel import: check, correct, dry run, approve, import, then see the Excel history', async ({ page }) => {
     const year = new Date().getUTCFullYear() - 1;
     const c = (code: string, rate: number | string) => ({ code, name: `Import ${code}`, address: `${code} Import Nagar`, mobile: Number(`97${code}00`), rate, stb: `XLSTB${code}`, society: 'IMPORT NAGAR' });

@@ -485,6 +485,109 @@ test.describe.serial('agent app', () => {
     await expect(page.getByTestId('rebill-button')).toBeVisible();
   });
 
+  test('internet: the plan and split dues are shown, and money can be collected for internet only', async ({ page }) => {
+    const [c] = await query<{ id: string; code: string; cable: string }>(
+      `SELECT c.id, c.customer_code AS code, b.outstanding::text AS cable FROM customers c JOIN customer_current_agent ca ON ca.customer_id = c.id JOIN customer_balances b ON b.customer_id = c.id
+        WHERE ca.agent_id = $1 AND c.status = 'ACTIVE' AND b.outstanding > 0 ORDER BY c.customer_code LIMIT 1`,
+      [state.agents[0]!.id],
+    );
+    const token = await adminToken();
+    const post = async (path: string, body: unknown) => {
+      const r = await fetch(`${state.apiBase}/api/v1${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify(body) });
+      expect(r.status, await r.clone().text()).toBe(201);
+      return ((await r.json()) as { data: unknown }).data;
+    };
+    const plans = (await post('/internet/plans', { name: 'Fiber', speedMbps: 50, prices: [{ durationMonths: 6, price: '2400' }] })) as { id: string }[];
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    await post(`/customers/${c!.id}/internet`, { planId: plans[0]!.id, startDate: today });
+
+    await start(page, 0);
+    await page.getByTestId('go-list').click();
+    await page.getByTestId('filter-all').click();
+    await page.getByTestId('search').fill(c!.code);
+    await page.getByRole('button', { name: new RegExp(c!.code) }).first().click();
+    await expect(page.getByTestId('internet-plan').filter({ visible: true })).toContainText('50 Mbps');
+    await expect(page.getByTestId('due-split').filter({ visible: true })).toContainText('Internet ₹2,400.00');
+    await page.screenshot({ path: 'test-results/agent-internet-customer.png' });
+    await page.getByTestId('collect').click();
+    await page.getByTestId('service-INTERNET').click();
+    await page.getByTestId('amount-full').filter({ visible: true }).click();
+    await expect(page.getByTestId('save-payment')).toContainText('₹2,400.00');
+    await page.screenshot({ path: 'test-results/agent-internet-collect.png' });
+    await page.getByTestId('save-payment').click();
+    await expect(page.getByTestId('payment-result')).toHaveText('Payment saved');
+    const [after] = await query<{ due: string; service: string }>(
+      `SELECT b.outstanding::text AS due, (SELECT service FROM payments WHERE customer_id = b.customer_id ORDER BY created_at DESC LIMIT 1) AS service FROM customer_balances b WHERE b.customer_id = $1`,
+      [c!.id],
+    );
+    expect(after).toEqual({ due: c!.cable, service: 'INTERNET' });
+  });
+
+  test('internet: the agent sells a plan, then changes it; the bill changes by itself', async ({ page }) => {
+    const r = await fetch(`${state.apiBase}/api/v1/internet/plans`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${await adminToken()}` },
+      body: JSON.stringify({ name: 'Turbo', speedMbps: 200, prices: [{ durationMonths: 1, price: '700' }, { durationMonths: 6, price: '3600' }] }),
+    });
+    expect(r.status).toBe(201);
+    const [month, half] = ((await r.json()) as { data: { id: string }[] }).data;
+    const [c] = await query<{ id: string; code: string }>(
+      `SELECT c.id, c.customer_code AS code FROM customers c JOIN customer_current_agent ca ON ca.customer_id = c.id
+        WHERE ca.agent_id = $1 AND c.status = 'ACTIVE' AND NOT EXISTS (SELECT 1 FROM internet_subscriptions t WHERE t.customer_id = c.id) ORDER BY c.customer_code DESC LIMIT 1`,
+      [state.agents[0]!.id],
+    );
+    const term = async () =>
+      (
+        await query<{ price: string; months: number; auto: boolean; bill: string; bills: number }>(
+          `SELECT t.price::text, t.duration_months AS months, t.auto_renew AS auto, i.total::text AS bill,
+                  (SELECT count(*)::int FROM invoices x WHERE x.customer_id = t.customer_id AND x.kind = 'INTERNET' AND x.status <> 'CANCELLED') AS bills
+             FROM internet_subscriptions t JOIN invoices i ON i.id = t.invoice_id WHERE t.customer_id = $1`,
+          [c!.id],
+        )
+      )[0];
+
+    await start(page, 0);
+    await page.getByTestId('go-list').click();
+    await page.getByTestId('filter-all').click();
+    await page.getByTestId('search').fill(c!.code);
+    await page.getByRole('button', { name: new RegExp(c!.code) }).first().click();
+    await page.getByTestId('sell-internet').click();
+    await expect(page.getByTestId('save-internet')).toBeDisabled();
+    await page.getByTestId(`plan-${half!.id}`).click();
+    await expect(page.getByTestId('internet-price')).toHaveValue('3600');
+    await page.getByTestId('internet-price').fill('3500');
+    await page.getByTestId('internet-start').fill('31022026');
+    await expect(page.getByTestId('save-internet')).toBeDisabled(); // no such date
+    await page.getByTestId('internet-start').fill(new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10).split('-').reverse().join(''));
+    await expect(page.getByTestId('internet-end')).not.toHaveText('—');
+    await page.screenshot({ path: 'test-results/agent-internet-sell.png', fullPage: true });
+    await page.getByTestId('save-internet').click();
+    await expect(page.getByTestId('internet-done')).toContainText('₹3,500.00');
+    expect(await term()).toEqual({ price: '3500.00', months: 6, auto: true, bill: '3500.00', bills: 1 });
+    await page.getByTestId('internet-back').click();
+
+    await expect(page.getByTestId('internet-plan').filter({ visible: true })).toContainText('200 Mbps');
+    await page.screenshot({ path: 'test-results/agent-internet-card.png', fullPage: true });
+    await page.getByTestId('change-internet').click();
+    await expect(page.getByTestId('internet-price')).toHaveValue('3500');
+    await page.getByTestId('internet-price').fill('3000');
+    await page.getByTestId('auto-next').click();
+    await page.getByTestId('internet-reason-reasonAgreedPrice').click();
+    await page.screenshot({ path: 'test-results/agent-internet-change.png', fullPage: true });
+    await page.getByTestId('save-internet').click();
+    await expect(page.getByTestId('internet-done')).toContainText('₹3,000.00');
+    expect(await term()).toEqual({ price: '3000.00', months: 6, auto: false, bill: '3000.00', bills: 1 });
+
+    // A much cheaper plan waives more than the limit: refused with a clear message, nothing changes.
+    await page.getByTestId('internet-back').click();
+    await page.getByTestId('change-internet').click();
+    await page.getByTestId(`plan-${month!.id}`).click();
+    await page.getByTestId('internet-reason-reasonChangedPlan').click();
+    await page.getByTestId('save-internet').click();
+    await expect(visibleText(page, 'must be entered by the super admin')).toBeVisible();
+    expect(await term()).toMatchObject({ price: '3000.00', bills: 1 });
+  });
+
   test('switches to Gujarati', async ({ page }) => {
     await start(page, 0);
     await page.getByRole('button', { name: 'Profile' }).click();

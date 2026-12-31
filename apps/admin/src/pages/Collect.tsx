@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, FileDown, MessageCircle, X } from 'lucide-react';
 import { ApiError, api, download, newKey } from '../lib/api';
 import { date, inr, label, today } from '../lib/format';
+import { BillFor, DueSplit } from '../components/internet';
 import { CustomerPicker, MoneyInput } from '../components/shared';
 import { Button, Card, cx, ErrorNote, Field, Input, PageHeader, Select, Spinner, StatusBadge, Textarea, useToast } from '../components/ui';
 
@@ -17,7 +18,8 @@ interface Balance {
   outstanding: string;
   advance: string;
   overdueAmount: string;
-  openInvoices: { id: string; invoiceNumber: string; periodStart: string | null; periodEnd: string | null; dueDate: string; balance: string; overdue: boolean; kind: string }[];
+  dues: { cable: string; internet: string };
+  openInvoices: { id: string; invoiceNumber: string; periodStart: string | null; periodEnd: string | null; dueDate: string; balance: string; overdue: boolean; kind: string; service: string }[];
   lastPayment: { amount: string; paymentDate: string; mode: string } | null;
   pendingVerification: { id: string; amount: string; mode: string }[];
 }
@@ -114,6 +116,7 @@ export default function CollectPage() {
                     <div className="num text-lg font-semibold text-danger" data-testid="collect-outstanding">
                       {inr(balance.data.outstanding)}
                     </div>
+                    <DueSplit dues={balance.data.dues} />
                   </div>
                   <div className="rounded-lg bg-emerald-50 p-3">
                     <div className="text-xs text-emerald-800">Advance</div>
@@ -122,11 +125,13 @@ export default function CollectPage() {
                 </div>
                 {balance.data.openInvoices.length > 0 && (
                   <div>
-                    <h3 className="mb-1 text-xs font-medium text-muted">Open bills (paid oldest first)</h3>
+                    <h3 className="mb-1 text-xs font-medium text-muted">Open bills</h3>
                     <ul className="space-y-1 text-sm">
                       {balance.data.openInvoices.map((i) => (
                         <li key={i.id} className="flex justify-between gap-2">
-                          <span className={cx(i.overdue && 'text-danger')}>{i.periodStart ? `${date(i.periodStart)} – ${date(i.periodEnd)}` : label(i.kind)}</span>
+                          <span className={cx(i.overdue && 'text-danger')}>
+                            <BillFor r={i} />
+                          </span>
                           <span className="num">{inr(i.balance)}</span>
                         </li>
                       ))}
@@ -155,7 +160,10 @@ export default function CollectPage() {
               />
             ) : (
               <PaymentForm
+                key={customer.data.id}
                 customerId={customer.data.id}
+                dues={balance.data?.dues}
+                initialService={params.get('service') ?? ''}
                 suggested={balance.data?.outstanding !== '0.00' ? balance.data?.outstanding : ''}
                 onDone={async (r) => {
                   setResult(r);
@@ -170,7 +178,25 @@ export default function CollectPage() {
   );
 }
 
-function PaymentForm({ customerId, suggested, onDone }: { customerId: string; suggested?: string; onDone: (r: PaymentResult) => void }) {
+const positive = (v: string | undefined) => (v && v !== '0.00' ? v : '');
+
+function PaymentForm({
+  customerId,
+  suggested: total,
+  dues,
+  initialService,
+  onDone,
+}: {
+  customerId: string;
+  suggested?: string;
+  dues?: { cable: string; internet: string };
+  initialService: string;
+  onDone: (r: PaymentResult) => void;
+}) {
+  const [service, setService] = useState(initialService);
+  const suggested = service === 'CABLE' ? positive(dues?.cable) : service === 'INTERNET' ? positive(dues?.internet) : total;
+  // The question matters only when the customer owes for internet (or came here to pay for it).
+  const askService = !!positive(dues?.internet) || !!initialService;
   const [amount, setAmount] = useState('');
   const [mode, setMode] = useState('CASH');
   const [paymentDate, setPaymentDate] = useState(today());
@@ -192,7 +218,7 @@ function PaymentForm({ customerId, suggested, onDone }: { customerId: string; su
     setError(null);
     try {
       const r = await api<PaymentResult>('POST', '/payments', {
-        body: { clientTxnId: txn.current, customerId, amount, paymentDate, mode, reference: reference || null, notes: notes || null },
+        body: { clientTxnId: txn.current, customerId, amount, paymentDate, mode, reference: reference || null, service: service || null, notes: notes || null },
       });
       txn.current = newKey();
       setAmount('');
@@ -209,8 +235,19 @@ function PaymentForm({ customerId, suggested, onDone }: { customerId: string; su
   return (
     <Card title="Payment">
       <form onSubmit={submit} className="space-y-4">
+        {askService && (
+          <Field label="Payment for" hint={service ? `${label(service)} bills are paid first; any extra goes to the other bills.` : 'The oldest bill is paid first, cable or internet.'}>
+            {(id) => (
+              <Select id={id} value={service} onChange={(e) => setService(e.target.value)}>
+                <option value="">Oldest bill first</option>
+                <option value="CABLE">Cable{dues ? ` (due ${inr(dues.cable)})` : ''}</option>
+                <option value="INTERNET">Internet{dues ? ` (due ${inr(dues.internet)})` : ''}</option>
+              </Select>
+            )}
+          </Field>
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Amount received" required error={fieldErrors.amount} hint={suggested ? `Outstanding ${inr(suggested)}` : undefined}>
+          <Field label="Amount received" required error={fieldErrors.amount} hint={suggested ? `Outstanding${service ? ` for ${service.toLowerCase()}` : ''} ${inr(suggested)}` : undefined}>
             {(id) => (
               <div className="flex gap-2">
                 <div className="flex-1">

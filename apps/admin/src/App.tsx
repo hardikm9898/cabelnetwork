@@ -13,6 +13,7 @@ const Collect = lazy(() => import('./pages/Collect'));
 const FollowUps = lazy(() => import('./pages/FollowUps'));
 const Payments = lazy(() => import('./pages/Payments'));
 const Billing = lazy(() => import('./pages/Billing'));
+const Internet = lazy(() => import('./pages/Internet'));
 const Cash = lazy(() => import('./pages/Cash'));
 const Reports = lazy(() => import('./pages/Reports'));
 const Agents = lazy(() => import('./pages/Agents'));
@@ -69,6 +70,7 @@ export function App() {
             ['/follow-ups', 'followups:manage', <FollowUps />],
             ['/payments', 'payments:read:all', <Payments />],
             ['/billing', 'billing:read', <Billing />],
+            ['/internet', 'billing:read', <Internet />],
             ['/cash', 'cash:manage', <Cash />],
             ['/offline-entries', 'payments:verify', <OfflineEntries />],
             ['/reports', 'reports:read', <Reports />],

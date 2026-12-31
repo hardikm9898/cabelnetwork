@@ -1,7 +1,7 @@
 import * as Linking from 'expo-linking';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
-import { businessDateOf, formatDateIN, formatInr } from '@cablenet/domain';
+import { addDays, businessDateOf, durationLabel, formatDateIN, formatInr, fromPaise, toPaise } from '@cablenet/domain';
 import type { SyncPayment } from '@cablenet/contracts';
 import { useApp } from '../../lib/app-state';
 import { OutboxOp, useOffline } from '../../lib/offline';
@@ -61,6 +61,7 @@ export default function CustomerScreen() {
     .reverse()
     .slice(0, 5);
   const today = businessDateOf(new Date());
+  const openInternet = (mode: 'sell' | 'change') => router.push({ pathname: '/internet/[id]', params: { id: c.id, mode } });
   const modeText = (m: string) => (m === 'CASH' ? t('cash') : m === 'UPI' ? t('upi') : t('other'));
   const askDelete = (p: { paymentOpId: string | null; paymentId: string | null; amount: string; date: string; mode: string }) =>
     router.push({ pathname: '/delete-payment', params: { customerId: c.id, paymentOpId: p.paymentOpId ?? '', paymentId: p.paymentId ?? '', amount: p.amount, date: p.date, mode: p.mode } });
@@ -172,6 +173,11 @@ export default function CustomerScreen() {
             <View testID="customer-due">
               <Money value={c.outstanding} size={30} color={C.danger} weight="800" />
             </View>
+            {c.internetOutstanding !== '0.00' && (
+              <T size={14} weight="600" testID="due-split">
+                {t('cable')} {formatInr(fromPaise(toPaise(c.outstanding) - toPaise(c.internetOutstanding)))} · {t('internet')} {formatInr(c.internetOutstanding)}
+              </T>
+            )}
             {c.oldestDueDate && (
               <T size={13} style={{ color: C.danger }}>
                 {t('filterOverdue')}: {formatDateIN(c.oldestDueDate)}
@@ -221,6 +227,32 @@ export default function CustomerScreen() {
         </View>
       </Row>
       <Button testID="rebill-button" title={`↻ ${t('rebill')}`} variant="secondary" onPress={() => router.push({ pathname: '/rebill/[id]', params: { id: c.id } })} />
+
+      {c.internet ? (
+        <Card>
+          <Row>
+            <T weight="700">{t('internet')}</T>
+            {c.internet.endDate < today ? <Badge tone="bad" text={t('planEnded')} /> : c.internet.startDate > today ? <Badge tone="info" text={t('planUpcoming')} /> : <Badge tone="good" text={t('planRunning')} />}
+          </Row>
+          <View testID="internet-plan">
+            <Detail label={t('plan')} value={`${c.internet.planName} · ${c.internet.speedMbps} Mbps · ${durationLabel(c.internet.durationMonths)}`} />
+            <Detail label={t('planPrice')} value={formatInr(c.internet.price)} />
+            <Detail label={t('planFrom')} value={formatDateIN(c.internet.startDate)} />
+            <Detail label={t('planTill')} value={formatDateIN(c.internet.endDate)} />
+            <Detail label={t('whenItEnds')} value={c.internet.hasLater ? t('nextPlanSold') : c.internet.autoRenew ? `${t('nextBill')}: ${formatDateIN(addDays(c.internet.endDate, 1))}` : t('stopsAtEnd')} />
+          </View>
+          <Row style={{ gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Button testID="change-internet" title={`✎ ${t('changePlan')}`} variant="secondary" onPress={() => openInternet('change')} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button testID="sell-internet" title={`+ ${t('nextPlan')}`} variant="secondary" onPress={() => openInternet('sell')} />
+            </View>
+          </Row>
+        </Card>
+      ) : (
+        <Button testID="sell-internet" title={`+ ${t('sellPlan')}`} variant="secondary" onPress={() => openInternet('sell')} />
+      )}
 
       <MonthGrid bills={c.bills ?? []} today={today} />
 

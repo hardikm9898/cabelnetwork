@@ -356,8 +356,12 @@ export class SubscriptionsService {
     return trxIn ? run(trxIn) : this.db.transaction().execute(run);
   }
 
-  /** Used by customer deactivation. */
+  /**
+   * Used when a customer is deactivated or deleted: cable billing ends and the internet plan does
+   * not renew any more (the paid term itself stays as it is).
+   */
   async endLiveForCustomer(trx: Database, customerId: string, reason: string, actor: AuthUser): Promise<void> {
+    await trx.updateTable('internetSubscriptions').set({ autoRenew: false, updatedBy: actor.id }).where('customerId', '=', customerId).where('autoRenew', '=', true).execute();
     const live = await trx
       .selectFrom('customerSubscriptions')
       .select('id')

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
-import { businessDateOf, fromPaise, periodLabel, toPaise } from '@cablenet/domain';
+import { billLabel, businessDateOf, fromPaise, toPaise } from '@cablenet/domain';
 import { DATABASE, Database } from '../../db/database';
 import { conflict, notFound } from '../../common/errors';
 import { AuditService } from '../core/audit.service';
@@ -113,12 +113,7 @@ export class ReceiptsService {
       },
       customer: { id: p.customerId, code: p.customerCode, name: p.customerName, mobile: p.mobile, address: p.addressLine },
       allocations: live.map((a) => ({
-        label:
-          a.invoiceKind === 'OPENING_BALANCE'
-            ? 'Previous balance'
-            : a.periodStart && a.periodEnd
-              ? periodLabel(a.periodStart, a.periodEnd)
-              : 'Adjustment',
+        label: billLabel({ kind: a.invoiceKind, service: a.invoiceService, periodStart: a.periodStart, periodEnd: a.periodEnd }),
         invoiceNumber: a.invoiceNumber,
         amount: a.amount,
       })),

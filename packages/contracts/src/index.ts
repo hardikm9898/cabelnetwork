@@ -9,3 +9,4 @@ export * from './finance';
 export * from './fieldops';
 export * from './sync';
 export * from './imports';
+export * from './internet';

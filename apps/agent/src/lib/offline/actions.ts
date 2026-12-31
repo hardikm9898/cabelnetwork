@@ -1,4 +1,5 @@
 import type { PaymentCancelOpPayload, PaymentOpPayload, SyncCustomer, VisitOpPayload } from '@cablenet/contracts';
+import type { ServiceType } from '@cablenet/domain';
 import type { LocalStore, OutboxOp } from './store';
 
 export interface Actor {
@@ -18,7 +19,7 @@ const label = (c: SyncCustomer) => ({ customerId: c.id, customerName: c.name, cu
 export async function recordPayment(
   store: LocalStore,
   actor: Actor,
-  args: { customer: SyncCustomer; amount: string; mode: 'CASH' | 'UPI' | 'OTHER'; reference: string | null; notes: string | null; offline: boolean; now: Date; newId: () => string },
+  args: { customer: SyncCustomer; amount: string; mode: 'CASH' | 'UPI' | 'OTHER'; reference: string | null; notes: string | null; service?: ServiceType | null; offline: boolean; now: Date; newId: () => string },
 ): Promise<OutboxOp> {
   const [op] = await store.add((next) => {
     const ref = provisionalRef(actor.agentCode, next.provisional());
@@ -28,6 +29,7 @@ export async function recordPayment(
       mode: args.mode,
       reference: args.reference,
       notes: args.notes,
+      ...(args.service && { service: args.service }),
       provisionalRef: ref,
       visitId: args.newId(),
     };

@@ -7,3 +7,4 @@ export * from './billing';
 export * from './allocation';
 export * from './format';
 export * from './months';
+export * from './internet';

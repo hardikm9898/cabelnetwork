@@ -30,6 +30,8 @@ A local cable TV operator in the Chandlodia / Gota area of Ahmedabad (per the cu
 | Monthly charge (from the next bill) | ✓ | ✓ | assigned customers; the office is notified |
 | Billing config (terms, suspensions, back-dated rates) | ✓ | ✓ | ✗ |
 | Re-bill from a month (cancel bills from then on, bill again at a new charge) | ✓ | ✓ | assigned customers, within the admin limit per customer per day; the office is notified (2026-11-30) |
+| Internet plans: sell, change a sold plan (its bill is made again) | ✓ | ✓ reductions up to limit | assigned customers, reductions up to the admin limit; the office is notified (owner's request 2026-12-31) |
+| Internet plans: price list, stop or delete a sold plan | ✓ | ✓ delete up to limit | ✗ |
 | Areas, societies: add | ✓ | ✓ | ✓ — an agent who adds an area becomes its default agent; the office is notified (2026-11-30) |
 | Areas, societies: change/delete; agents | ✓ | ✓ | ✗ |
 | Assign / temporarily reassign | ✓ | ✓ | ✗ (cannot self-assign) |

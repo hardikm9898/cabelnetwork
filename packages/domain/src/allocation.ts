@@ -7,19 +7,25 @@ import type { Paise } from './money';
  *  - credits: oldest first (credit date, created at, id)
  *  - invoices: oldest first (opening balance first, then period/billing date, id)
  * A credit with `targetInvoiceId` (e.g. a discount on a specific bill) is applied to that
- * invoice first; any remainder joins the FIFO pool.
+ * invoice first; any remainder joins the FIFO pool. A credit with `service` (the customer said
+ * "this is for internet") pays that service's invoices first, oldest first, then joins the pool.
  *
  * The planner only *adds* allocations; it never moves existing ones.
  */
+export const SERVICES = ['CABLE', 'INTERNET'] as const;
+export type ServiceType = (typeof SERVICES)[number];
+
 export interface OpenCredit {
   ref: string;
   remaining: Paise;
   targetInvoiceId?: string | null;
+  service?: ServiceType | null;
 }
 
 export interface OpenInvoice {
   id: string;
   remaining: Paise;
+  service?: ServiceType;
 }
 
 export interface PlannedAllocation {
@@ -52,7 +58,12 @@ export function planAllocation(credits: readonly OpenCredit[], invoices: readonl
   for (const c of credits) {
     if (c.targetInvoiceId && invoiceLeft.has(c.targetInvoiceId)) take(c.ref, c.targetInvoiceId);
   }
-  // 2. FIFO: oldest credit pays oldest invoice.
+  // 2. Credits meant for one service pay that service's invoices.
+  for (const c of credits) {
+    if (!c.service) continue;
+    for (const inv of invoices) if (inv.service === c.service) take(c.ref, inv.id);
+  }
+  // 3. FIFO: oldest credit pays oldest invoice.
   for (const c of credits) {
     for (const inv of invoices) {
       if (creditLeft.get(c.ref)! === 0n) break;

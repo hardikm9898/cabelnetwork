@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import { addMonths, businessDateOf, fromPaise, toPaise } from '@cablenet/domain';
 import { DATABASE, Database } from '../../db/database';
 import { badRequest } from '../../common/errors';
+import { internetRanked, isExpiring } from '../internet/internet-queries';
 
 export interface DashboardFilters {
   from?: string;
@@ -11,6 +12,9 @@ export interface DashboardFilters {
   societyId?: string;
   areaId?: string;
 }
+
+/** A bill that was cancelled later (e.g. re-billed at another price) does not count as billed. */
+export const notCancelled = sql`NOT EXISTS (SELECT 1 FROM invoices ci WHERE ci.id = e.invoice_id AND ci.status = 'CANCELLED')`;
 
 const m = (v: string | null | undefined) => fromPaise(toPaise(v ?? '0'));
 
@@ -55,7 +59,7 @@ export class DashboardService {
         (SELECT coalesce(sum(p.amount), 0) FROM payments p WHERE p.payment_date BETWEEN ${from}::date AND ${to}::date AND ${payScope}) AS period_collection,
         (SELECT coalesce(sum(p.amount), 0) FROM payments p WHERE date_trunc('month', p.payment_date) = date_trunc('month', ${today}::date) AND ${payScope}) AS month_collection,
         (SELECT coalesce(sum(e.amount), 0) FROM ledger_entries e JOIN customers c ON c.id = e.customer_id
-           WHERE e.type = 'CHARGE' AND e.entry_date BETWEEN ${from}::date AND ${to}::date AND ${scope('c')}) AS period_billed,
+           WHERE e.type = 'CHARGE' AND ${notCancelled} AND e.entry_date BETWEEN ${from}::date AND ${to}::date AND ${scope('c')}) AS period_billed,
         (SELECT coalesce(sum(b.outstanding), 0) FROM customer_balances b JOIN customers c ON c.id = b.customer_id WHERE ${scope('c')}) AS total_outstanding,
         (SELECT coalesce(sum(b.advance), 0) FROM customer_balances b JOIN customers c ON c.id = b.customer_id WHERE ${scope('c')}) AS total_advance,
         (SELECT count(DISTINCT i.customer_id) FROM invoices i JOIN customers c ON c.id = i.customer_id
@@ -77,7 +81,7 @@ export class DashboardService {
     `.execute(this.db);
     const k = kpi.rows[0]!;
 
-    const [daily, monthly, agents, societies, ageing, modes, frequencies] = await Promise.all([
+    const [daily, monthly, agents, societies, ageing, modes, frequencies, services, serviceMonths, plans] = await Promise.all([
       sql<{ date: string; cash: string; upi: string; other: string; total: string }>`
         SELECT d::date AS date,
           coalesce(sum(p.amount) FILTER (WHERE p.mode = 'CASH'), 0) AS cash,
@@ -90,7 +94,7 @@ export class DashboardService {
       sql<{ month: string; billed: string; collected: string }>`
         SELECT to_char(mo, 'YYYY-MM') AS month,
           (SELECT coalesce(sum(e.amount), 0) FROM ledger_entries e JOIN customers c ON c.id = e.customer_id
-            WHERE e.type = 'CHARGE' AND date_trunc('month', e.entry_date) = mo AND ${scope('c')}) AS billed,
+            WHERE e.type = 'CHARGE' AND ${notCancelled} AND date_trunc('month', e.entry_date) = mo AND ${scope('c')}) AS billed,
           (SELECT coalesce(sum(p.amount), 0) FROM payments p WHERE date_trunc('month', p.payment_date) = mo AND ${payScope}) AS collected
         FROM generate_series(${addMonths(`${to.slice(0, 8)}01`, -11)}::date, ${`${to.slice(0, 8)}01`}::date, interval '1 month') mo
         ORDER BY mo`.execute(this.db),
@@ -125,7 +129,45 @@ export class DashboardService {
         FROM customer_subscriptions s JOIN customers c ON c.id = s.customer_id
         WHERE s.status <> 'ENDED' AND ${scope('c')}
         GROUP BY s.billing_interval_months ORDER BY s.billing_interval_months`.execute(this.db),
+      // Cable and internet apart. A payment counts for the service of the bills it settled.
+      sql<Record<string, string>>`
+        SELECT sv.service,
+          (SELECT coalesce(sum(e.amount), 0) FROM ledger_entries e JOIN invoices i ON i.id = e.invoice_id JOIN customers c ON c.id = e.customer_id
+             WHERE e.type = 'CHARGE' AND i.service = sv.service AND i.status <> 'CANCELLED'
+               AND e.entry_date BETWEEN ${from}::date AND ${to}::date AND ${scope('c')}) AS billed,
+          (SELECT coalesce(sum(a.amount), 0) FROM payments p JOIN allocations a ON a.payment_id = p.id JOIN invoices i ON i.id = a.invoice_id
+             WHERE i.service = sv.service AND p.payment_date BETWEEN ${from}::date AND ${to}::date AND ${payScope}) AS collected,
+          (SELECT coalesce(sum(a.amount), 0) FROM payments p JOIN allocations a ON a.payment_id = p.id JOIN invoices i ON i.id = a.invoice_id
+             WHERE i.service = sv.service AND p.payment_date = ${today}::date AND ${payScope}) AS today_collected,
+          (SELECT coalesce(sum(i.total - i.amount_paid), 0) FROM invoices i JOIN customers c ON c.id = i.customer_id
+             WHERE i.service = sv.service AND i.status IN ('UNPAID', 'PARTIALLY_PAID') AND ${scope('c')}) AS outstanding
+        FROM (VALUES ('CABLE'), ('INTERNET')) sv(service)`.execute(this.db),
+      sql<{ month: string; cable: string; internet: string }>`
+        SELECT to_char(p.payment_date, 'YYYY-MM') AS month,
+          coalesce(sum(a.amount) FILTER (WHERE i.service = 'CABLE'), 0) AS cable,
+          coalesce(sum(a.amount) FILTER (WHERE i.service = 'INTERNET'), 0) AS internet
+        FROM payments p JOIN allocations a ON a.payment_id = p.id JOIN invoices i ON i.id = a.invoice_id
+        WHERE p.payment_date >= ${addMonths(`${to.slice(0, 8)}01`, -11)}::date AND p.payment_date < ${addMonths(`${to.slice(0, 8)}01`, 1)}::date AND ${payScope}
+        GROUP BY 1`.execute(this.db),
+      sql<Record<string, string>>`
+        SELECT count(*) FILTER (WHERE t.status = 'ACTIVE') AS active,
+               count(*) FILTER (WHERE ${isExpiring(today)}) AS expiring,
+               count(*) FILTER (WHERE t.status = 'EXPIRED' AND NOT t.has_later) AS expired,
+               (SELECT count(DISTINCT c.id) FROM customer_subscriptions s JOIN customers c ON c.id = s.customer_id
+                 WHERE s.status <> 'ENDED' AND c.deleted_at IS NULL AND ${scope('c')}) AS cable
+        FROM (${internetRanked(today)}) t JOIN customers c ON c.id = t.customer_id
+        WHERE c.deleted_at IS NULL AND ${scope('c')}`.execute(this.db),
     ]);
+    const service = (s: 'CABLE' | 'INTERNET') => {
+      const r = services.rows.find((x) => x.service === s)!;
+      return { billed: m(r.billed), collected: m(r.collected), todayCollected: m(r.todayCollected), outstanding: m(r.outstanding) };
+    };
+    const cable = service('CABLE');
+    const internet = service('INTERNET');
+    const p = plans.rows[0]!;
+    /** Collected but not used by a bill yet: neither cable nor internet so far. */
+    const rest = (total: string | undefined, a: string, b: string) => fromPaise(toPaise(m(total)) - toPaise(a) - toPaise(b));
+    const byMonth = new Map(serviceMonths.rows.map((r) => [r.month, r]));
 
     return {
       filters: { from, to, today, agentId: f.agentId ?? null, societyId: f.societyId ?? null, areaId: f.areaId ?? null },
@@ -150,8 +192,17 @@ export class DashboardService {
         missedPromises: Number(k.missedPromises),
         openAlerts: Number(k.openAlerts),
       },
+      services: {
+        cable: { ...cable, customers: Number(p.cable) },
+        internet: { ...internet, customers: Number(p.active), expiring: Number(p.expiring), expired: Number(p.expired) },
+        advance: { collected: rest(k.periodCollection, cable.collected, internet.collected), todayCollected: rest(k.todayCollection, cable.todayCollected, internet.todayCollected) },
+      },
       dailyCollection: daily.rows.map((r) => ({ date: r.date, cash: m(r.cash), upi: m(r.upi), other: m(r.other), total: m(r.total) })),
-      monthlyTrend: monthly.rows.map((r) => ({ month: r.month, billed: m(r.billed), collected: m(r.collected) })),
+      monthlyTrend: monthly.rows.map((r) => {
+        const s = byMonth.get(r.month);
+        const [c, i] = [m(s?.cable), m(s?.internet)];
+        return { month: r.month, billed: m(r.billed), collected: m(r.collected), cable: c, internet: i, advance: rest(r.collected, c, i) };
+      }),
       agentPerformance: agents,
       societyCollection: societies.rows.map((r) => ({ society: r.society, customers: Number(r.customers), collected: m(r.collected), outstanding: m(r.outstanding) })),
       ageing: ageing.rows.map((r) => ({ bucket: r.bucket, invoices: Number(r.invoices), amount: m(r.amount) })),
@@ -177,7 +228,7 @@ export class DashboardService {
         SELECT a.agent_id,
           sum(greatest(
             coalesce((SELECT sum(e.amount) FROM ledger_entries e WHERE e.customer_id = a.customer_id AND e.entry_date < ${f.from}::date), 0)
-            + coalesce((SELECT sum(e.amount) FROM ledger_entries e WHERE e.customer_id = a.customer_id AND e.type = 'CHARGE'
+            + coalesce((SELECT sum(e.amount) FROM ledger_entries e WHERE e.customer_id = a.customer_id AND e.type = 'CHARGE' AND ${notCancelled}
                         AND e.entry_date BETWEEN ${f.from}::date AND ${f.to}::date), 0), 0)) AS expected
         FROM assigned a GROUP BY a.agent_id
       )

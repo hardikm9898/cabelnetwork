@@ -104,7 +104,7 @@ cablenetwork/
 | sync | `GET /sync/pull?etag=`, `POST /sync/push` (agent); `GET /sync/review`, `GET /sync/review/count`, `POST /sync/review/:opId` (office queue) | agent; admin (`payments:verify`) |
 | visits / followups / interactions | create, list, complete | admin, agent (assigned) |
 | reconciliation | handover submit (agent), verify (admin), daily closing, cash-in-hand | agent, admin |
-| reports | 18 reports, each with `?format=json|xlsx|pdf` | admin |
+| reports | 22 reports, each with `?format=json|xlsx|pdf` | admin |
 | dashboard | KPIs, charts | admin. Agent gets own `/dashboard/me` |
 | notifications | inbox, mark read, device push token | all |
 | imports | `POST /imports` (multipart upload, analysed at once), `GET /imports/:id`, `PUT /imports/:id/corrections`, `POST /imports/:id/dry-run`, `/approve`, `/commit`, `/discard`, `GET /imports/pending-decisions`; `GET /customers/:id/legacy-statement` (Excel history) | super-admin (`import:manage`); Excel history: anyone who may see the customer |

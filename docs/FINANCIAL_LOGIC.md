@@ -310,3 +310,28 @@ Monthly / 3-month / 4-month / custom-interval billing; partial; full; advance; F
 | Idempotency | Payments: `clientTxnId` in the body (works across offline retries). Other financial POSTs: `Idempotency-Key` header. Same key + same body → stored result; same key + different body → 422; failed requests release the key. |
 | Cash | Rejecting a handover returns its payments to "not yet handed over". Adjustments: positive amounts reduce what the agent owes (recovery, write-off); negative amounts increase it (correction). A cash payment inside a pending handover cannot be reversed until the handover is settled. |
 | Alerts | Possible duplicate payment, cash mismatch, missing rate, billing-run errors and reconciliation mismatches create `system_alerts`, one open alert per type and entity, and notify all admins. |
+
+---
+
+## 11. Internet plans (added 2026-12-30)
+
+The business also sells internet. Cable and internet share one ledger, one balance and one receipt series per customer; every bill says which service it is for.
+
+| Topic | Rule |
+|---|---|
+| Price list | `internet_plans`: name, speed (Mbps), length (1–24 months) and the price for the **whole** length. Changing, switching off or deleting a plan never changes plans already sold. |
+| Sale | `internet_subscriptions`: one row per term, with a copy of the plan and the price agreed with this customer (default: list price). Any start date. A customer can have one plan at a time; terms never overlap. |
+| Term | N months from the start date, last day included: 15 Jan + 6 months → 14 Jul. If the target month is shorter, its last day counts: 31 Jan + 1 month → 27 Feb. |
+| Bill | One bill for the whole term (`invoices.kind = 'INTERNET'`), made when the plan is sold. Billing date = start date, or today if the plan starts later; due = start date + `billing.defaults.dueDays`. |
+| Correction | Changing the plan, price or start date cancels the bill and makes a new one; payments move to it. A lower price counts towards the admin approval limit. |
+| Stop | Shortens the term and turns renewal off. The bill stays; a price change or discount returns money. |
+| Delete | Cancels the bill (approval limit on the full price); money on it becomes free. The row is kept, marked cancelled. An internet bill cannot be cancelled on its own (`INTERNET_BILL`). |
+| Next bill | Automatic by default (`auto_renew`): the day after a plan ends, the job starts the same plan again at the same price and makes its bill, until it has caught up with today. It can be switched off per sale; then nothing is billed after the last day. Only the customer's newest plan continues. Stopping the plan or deactivating the customer turns it off. A next plan can also be sold by hand. |
+| Who | Price list, stopping and deleting: office (`billing:manage`). Selling and changing: office and agents (`internet:sell`); agents only for their own customers, reductions within the approval limit, and the office gets a notice of every sale and change. The super admin has no limit. |
+| Notice | Once a day the office is told how many plans end within 7 days without a renewal. |
+
+**What a payment is for.** `payments.service` is what the customer said (CABLE, INTERNET, or empty). A payment for one service settles that service's bills first, oldest first; what is left goes to the other bills, then advance. Empty means the oldest bill first (§3). If money meant for one service went to the other because nothing else was open, it comes back when a bill of its own service opens.
+
+**Split figures.** "Collected for internet" = the part of confirmed payments that settled internet bills (`payment_service_split`). Money no bill has used yet is shown separately as *advance*, so cable + internet + advance = total collected. An advance used by a later bill then counts for that bill's service, in the month the money was received.
+
+**Billed figures** (dashboard and reports) leave out charges whose bill was cancelled later. Before this change a cancelled bill still counted as billed.

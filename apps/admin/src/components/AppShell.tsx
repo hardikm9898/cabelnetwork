@@ -21,6 +21,7 @@ import {
   UserCog,
   Users,
   Wallet,
+  Wifi,
 } from 'lucide-react';
 import type { Permission } from '@cablenet/domain';
 import { api, apiPage } from '../lib/api';
@@ -32,6 +33,7 @@ const NAV: { to: string; label: string; icon: typeof Users; perm?: Permission; s
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, perm: 'dashboard:read' },
   { to: '/collect', label: 'Collect payment', icon: ReceiptIndianRupee, perm: 'payments:record' },
   { to: '/customers', label: 'Customers', icon: Users, perm: 'customers:read:all' },
+  { to: '/internet', label: 'Internet', icon: Wifi, perm: 'billing:read' },
   { to: '/follow-ups', label: 'Follow-ups', icon: CalendarClock, perm: 'followups:manage' },
   { to: '/payments', label: 'Payments', icon: Wallet, perm: 'payments:read:all', section: 'Money' },
   { to: '/billing', label: 'Bills & billing', icon: FileText, perm: 'billing:read' },

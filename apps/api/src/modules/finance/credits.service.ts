@@ -109,6 +109,7 @@ export class CreditsService {
         .values({
           invoiceNumber: await this.ledger.nextNumber(trx, 'INV', today),
           kind: 'DEBIT_ADJUSTMENT',
+          service: input.service,
           customerId,
           billingDate: today,
           dueDate,

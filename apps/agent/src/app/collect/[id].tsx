@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
-import { formatInr, toPaise } from '@cablenet/domain';
+import { formatInr, fromPaise, toPaise, type ServiceType } from '@cablenet/domain';
 import { useApp } from '../../lib/app-state';
 import { useActions, useOffline } from '../../lib/offline';
 import { isValidAmount } from '../../lib/share';
@@ -22,6 +22,7 @@ export default function Collect() {
   const act = useActions(online);
   const customer = store.getCustomer(id);
   const maxAmount = store.getHeader()?.maxAmount ?? '100000.00';
+  const [service, setService] = useState<ServiceType | 'ANY'>('ANY');
   const [amount, setAmount] = useState('');
   const [mode, setMode] = useState<Mode>('CASH');
   const [reference, setReference] = useState('');
@@ -37,6 +38,10 @@ export default function Collect() {
     );
   }
   const due = customer.outstanding;
+  // Missing in lists downloaded by an older app version.
+  const internetDue = customer.internetOutstanding ?? '0.00';
+  const cableDue = fromPaise(toPaise(due) - toPaise(internetDue));
+  const fullDue = service === 'INTERNET' ? internetDue : service === 'CABLE' ? cableDue : due;
   const rate = customer.monthlyRate;
   const needsRef = mode !== 'CASH';
   const tooLarge = isValidAmount(amount) && toPaise(amount) > toPaise(maxAmount);
@@ -46,7 +51,7 @@ export default function Collect() {
     setBusy(true);
     setError(null);
     try {
-      const op = await act.recordPayment(customer, { amount, mode, reference: needsRef ? reference.trim() : null, notes: notes.trim() || null });
+      const op = await act.recordPayment(customer, { amount, mode, reference: needsRef ? reference.trim() : null, notes: notes.trim() || null, service: service === 'ANY' ? null : service });
       router.replace({ pathname: '/receipt/[id]', params: { id: op.opId } });
     } catch (e) {
       setError(e);
@@ -65,6 +70,11 @@ export default function Collect() {
           <T muted>{t('due')}</T>
           <Money value={due} size={22} color={due !== '0.00' ? C.danger : C.ink} weight="800" />
         </Row>
+        {internetDue !== '0.00' && (
+          <T muted size={14} testID="due-split">
+            {t('cable')} {formatInr(cableDue)} · {t('internet')} {formatInr(internetDue)}
+          </T>
+        )}
         {customer.advance !== '0.00' && (
           <Row>
             <T muted>{t('advance')}</T>
@@ -72,6 +82,22 @@ export default function Collect() {
           </Row>
         )}
       </Card>
+
+      {internetDue !== '0.00' && (
+        <>
+          <T weight="600">{t('paymentFor')}</T>
+          <Chips<ServiceType | 'ANY'>
+            testIDPrefix="service"
+            value={service}
+            onChange={setService}
+            options={[
+              { value: 'ANY', label: t('oldestFirst') },
+              { value: 'CABLE', label: t('cable') },
+              { value: 'INTERNET', label: t('internet') },
+            ]}
+          />
+        </>
+      )}
 
       <Field
         testID="amount"
@@ -88,8 +114,8 @@ export default function Collect() {
         error={tooLarge ? `≤ ${formatInr(maxAmount)}` : null}
       />
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-        {due !== '0.00' && <Button testID="amount-full" title={`${t('fullAmount')} ${formatInr(due)}`} variant="secondary" onPress={() => setAmount(due)} />}
-        {rate && <Button title={`${t('oneMonth')} ${formatInr(rate)}`} variant="secondary" onPress={() => setAmount(rate)} />}
+        {fullDue !== '0.00' && <Button testID="amount-full" title={`${t('fullAmount')} ${formatInr(fullDue)}`} variant="secondary" onPress={() => setAmount(fullDue)} />}
+        {rate && service !== 'INTERNET' && <Button title={`${t('oneMonth')} ${formatInr(rate)}`} variant="secondary" onPress={() => setAmount(rate)} />}
       </View>
 
       <T weight="600">{t('mode')}</T>

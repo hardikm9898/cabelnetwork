@@ -254,7 +254,8 @@ type Money = ColumnType<string, string, string>;
 export type PaymentMode = 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CHEQUE' | 'OTHER' | 'LEGACY_UNKNOWN';
 export type PaymentStatus = 'PENDING_VERIFICATION' | 'CONFIRMED' | 'FAILED' | 'REVERSED';
 export type PaymentSource = 'AGENT_COLLECTION' | 'ADMIN_COLLECTION' | 'ONLINE' | 'IMPORT' | 'OTHER_AUTHORISED';
-export type InvoiceKind = 'SUBSCRIPTION' | 'OPENING_BALANCE' | 'DEBIT_ADJUSTMENT';
+export type InvoiceKind = 'SUBSCRIPTION' | 'OPENING_BALANCE' | 'DEBIT_ADJUSTMENT' | 'INTERNET';
+export type Service = 'CABLE' | 'INTERNET';
 export type InvoiceStatus = 'DRAFT' | 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'CANCELLED';
 export type LedgerType =
   | 'OPENING_BALANCE'
@@ -342,6 +343,7 @@ export interface InvoicesTable {
   total: Money;
   amountPaid: ColumnType<string, string | undefined, string>;
   previousOutstandingSnapshot: string | null;
+  service: Generated<Service>;
   status: InvoiceStatus;
   description: string | null;
   billingRunId: string | null;
@@ -389,6 +391,8 @@ export interface PaymentsTable {
   externalRef: string | null;
   notes: string | null;
   provisionalRef: string | null;
+  /** What the customer paid for, if they said so. */
+  service: ColumnType<Service | null, Service | null | undefined, never>;
   createdAt: Generated<Date>;
 }
 
@@ -699,6 +703,60 @@ export interface LegacyStatementLinesTable {
   notes: string | null;
 }
 
+// ---------------------------------------------------------------------------
+// Internet plans (db/migrations/0010_internet.sql)
+// ---------------------------------------------------------------------------
+export interface InternetPlansTable {
+  id: Generated<string>;
+  name: string;
+  speedMbps: number;
+  durationMonths: number;
+  price: Money;
+  description: string | null;
+  active: Generated<boolean>;
+  createdAt: Generated<Date>;
+  updatedAt: Generated<Date>;
+  createdBy: string | null;
+  updatedBy: string | null;
+  deletedAt: NullableTimestamp;
+  deletedBy: string | null;
+}
+
+export interface InternetSubscriptionsTable {
+  id: Generated<string>;
+  customerId: string;
+  planId: string;
+  planName: string;
+  speedMbps: number;
+  durationMonths: number;
+  listPrice: Money;
+  price: Money;
+  startDate: string;
+  endDate: string;
+  autoRenew: Generated<boolean>;
+  invoiceId: string;
+  notes: string | null;
+  createdAt: Generated<Date>;
+  updatedAt: Generated<Date>;
+  createdBy: string | null;
+  updatedBy: string | null;
+  cancelledAt: NullableTimestamp;
+  cancelledBy: string | null;
+  cancelReason: string | null;
+}
+
+/** View: each confirmed payment split by the service of the bills it settled. */
+export interface PaymentServiceSplitView {
+  paymentId: string;
+  customerId: string;
+  paymentDate: string;
+  collectedBy: string | null;
+  amount: string;
+  cable: string;
+  internet: string;
+  unapplied: string;
+}
+
 export interface DB {
   users: UsersTable;
   agentProfiles: AgentProfilesTable;
@@ -744,6 +802,9 @@ export interface DB {
   syncOperations: SyncOperationsTable;
   importBatches: ImportBatchesTable;
   legacyStatementLines: LegacyStatementLinesTable;
+  internetPlans: InternetPlansTable;
+  internetSubscriptions: InternetSubscriptionsTable;
+  paymentServiceSplit: PaymentServiceSplitView;
 }
 
 export type User = Selectable<UsersTable>;

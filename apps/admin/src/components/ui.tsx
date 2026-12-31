@@ -155,6 +155,8 @@ const STATUS_TONES: Record<string, Tone> = {
   PENDING_VERIFICATION: 'warn',
   SUBMITTED: 'warn',
   SUSPENDED: 'warn',
+  UPCOMING: 'info',
+  EXPIRED: 'bad',
   SCHEDULED: 'info',
   PROMISE_TO_PAY: 'info',
   FOLLOW_UP_REQUIRED: 'info',

@@ -6,12 +6,14 @@ import { api, apiPage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { date, dateTime, inr, label, today } from '../lib/format';
 import { ActionDialog } from '../components/ActionDialog';
+import { BillFor } from '../components/internet';
 import { Button, Card, DataTable, Field, FilterBar, Input, PageHeader, Pagination, Select, StatusBadge, Tabs, useToast } from '../components/ui';
 
 interface Invoice {
   id: string;
   invoiceNumber: string;
   kind: string;
+  service: string;
   customerId: string;
   customerCode: string;
   customerName: string;
@@ -80,7 +82,7 @@ export default function BillingPage() {
 }
 
 function Bills() {
-  const [f, setF] = useState({ status: 'OPEN', from: '', to: '' });
+  const [f, setF] = useState({ status: 'OPEN', service: '', from: '', to: '' });
   const [page, setPage] = useState(1);
   const q = { ...f, page, pageSize: 25 };
   const { data, isLoading } = useQuery({ queryKey: ['invoices', q], queryFn: () => apiPage<Invoice>('/invoices', q) });
@@ -99,6 +101,15 @@ function Bills() {
             </Select>
           )}
         </Field>
+        <Field label="Service">
+          {(id) => (
+            <Select id={id} value={f.service} onChange={(e) => { setF({ ...f, service: e.target.value }); setPage(1); }}>
+              <option value="">Cable and internet</option>
+              <option value="CABLE">Cable</option>
+              <option value="INTERNET">Internet</option>
+            </Select>
+          )}
+        </Field>
         <Field label="Billed from">{(id) => <Input id={id} type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} />}</Field>
         <Field label="to">{(id) => <Input id={id} type="date" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} />}</Field>
       </FilterBar>
@@ -110,7 +121,7 @@ function Bills() {
         columns={[
           { key: 'n', header: 'Bill', cell: (r) => <span className="num">{r.invoiceNumber}</span> },
           { key: 'c', header: 'Customer', cell: (r) => <Link className="font-medium text-brand-800 hover:underline" to={`/customers/${r.customerId}`}>{r.customerName} <span className="text-xs text-muted">{r.customerCode}</span></Link> },
-          { key: 'p', header: 'For', cell: (r) => (r.periodStart ? `${date(r.periodStart)} – ${date(r.periodEnd)}` : label(r.kind)) },
+          { key: 'p', header: 'For', cell: (r) => <BillFor r={r} /> },
           { key: 'due', header: 'Due', cell: (r) => date(r.dueDate) },
           { key: 't', header: 'Amount', align: 'right', cell: (r) => inr(r.total) },
           { key: 'b', header: 'Balance', align: 'right', cell: (r) => inr(r.balance) },

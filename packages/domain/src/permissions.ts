@@ -33,6 +33,7 @@ export const PERMISSIONS = [
   'billing:manage', // subscriptions, rates, suspensions, manual invoices, billing runs, invoice cancellation
   'billing:rate', // set a customer's monthly charge from the next bill (agents: their own customers)
   'billing:rebill', // re-bill from a past month: cancel the bills from then on and bill again (agents: their own customers, within the admin limit)
+  'internet:sell', // sell an internet plan to a customer or change it (agents: their own customers, reductions within the admin limit)
   'payments:record', // record a payment for a customer the caller may access
   'payments:read:all',
   'payments:verify', // confirm / fail pending UPI, bank, cheque payments
@@ -73,6 +74,7 @@ const ADMIN_PERMISSIONS: readonly Permission[] = [
   'billing:manage',
   'billing:rate',
   'billing:rebill',
+  'internet:sell',
   'payments:record',
   'payments:read:all',
   'payments:verify',
@@ -93,6 +95,7 @@ const AGENT_PERMISSIONS: readonly Permission[] = [
   'customers:create',
   'billing:rate',
   'billing:rebill',
+  'internet:sell',
   'areas:read',
   'areas:create',
   'societies:read',

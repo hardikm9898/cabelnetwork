@@ -1,11 +1,12 @@
 import { ReactNode, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, FileDown, MoreHorizontal, Phone, ReceiptIndianRupee, Trash2 } from 'lucide-react';
 import { api, apiPage, download } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { date, dateTime, inr, label, today } from '../lib/format';
 import { ActionDialog } from '../components/ActionDialog';
+import { BillFor, CustomerInternet, DueSplit, PaymentSplit, planTitle, type InternetTerm } from '../components/internet';
 import { MonthCalendar } from '../components/MonthCalendar';
 import { AgentSelect, MoneyInput, ReasonDialog, SocietySelect } from '../components/shared';
 import { DELETE_REASONS } from './Customers';
@@ -58,6 +59,7 @@ interface Balance {
   outstanding: string;
   advance: string;
   overdueAmount: string;
+  dues: { cable: string; internet: string };
   oldestDueDate: string | null;
   lastPayment: { amount: string; paymentDate: string; mode: string } | null;
   pendingVerification: { id: string; amount: string; mode: string; reference: string | null }[];
@@ -83,7 +85,7 @@ interface Subscription {
   suspendedToday: boolean;
 }
 
-type Tab = 'overview' | 'bills' | 'payments' | 'ledger' | 'excel' | 'activity' | 'assignments' | 'boxes' | 'audit';
+type Tab = 'overview' | 'internet' | 'bills' | 'payments' | 'ledger' | 'excel' | 'activity' | 'assignments' | 'boxes' | 'audit';
 type Dialog =
   | null
   | 'edit'
@@ -112,16 +114,18 @@ export default function CustomerDetailPage() {
   const { can } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
-  const [tab, setTab] = useState<Tab>('overview');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(params.get('tab') === 'internet' ? 'internet' : 'overview');
   const [dialog, setDialog] = useState<Dialog>(null);
   const [menu, setMenu] = useState(false);
   const navigate = useNavigate();
   const close = () => setDialog(null);
-  const refresh = () => qc.invalidateQueries({ predicate: (q) => JSON.stringify(q.queryKey).includes(id) || q.queryKey[0] === 'customers' });
+  const refresh = () => qc.invalidateQueries({ predicate: (q) => JSON.stringify(q.queryKey).includes(id) || ['customers', 'internet', 'internet-plans', 'dashboard'].includes(String(q.queryKey[0])) });
 
   const customer = useQuery({ queryKey: ['customer', id], queryFn: () => api<CustomerDetail>('GET', `/customers/${id}`) });
   const balance = useQuery({ queryKey: ['customer', id, 'balance'], queryFn: () => api<Balance>('GET', `/customers/${id}/balance`) });
   const sub = useQuery({ queryKey: ['customer', id, 'subscription'], queryFn: () => api<Subscription | null>('GET', `/customers/${id}/subscription`) });
+  const internet = useQuery({ queryKey: ['customer', id, 'internet'], queryFn: () => api<InternetTerm[]>('GET', `/customers/${id}/internet`) });
 
   if (customer.isLoading) return <Spinner />;
   if (customer.error || !customer.data) return <ErrorNote error={customer.error} />;
@@ -129,6 +133,7 @@ export default function CustomerDetailPage() {
   const b = balance.data;
   const s = sub.data;
   const live = s && s.status !== 'ENDED';
+  const net = internet.data?.find((t) => t.status === 'ACTIVE');
   const done = (msg: string) => {
     toast(msg);
     return refresh();
@@ -181,11 +186,16 @@ export default function CustomerDetailPage() {
             </p>
             <div className="mt-3 flex flex-wrap gap-2 text-sm">
               <span className="rounded-lg bg-slate-100 px-2.5 py-1">
-                Monthly charge:{' '}
+                Cable monthly:{' '}
                 <strong className="num">
                   {s?.monthlyRate && s.status !== 'ENDED' ? `${inr(s.monthlyRate)}${s.monthlyRateFrom ? ` from ${date(s.monthlyRateFrom)}` : ''}` : 'not billed'}
                 </strong>
               </span>
+              {net && (
+                <button className="rounded-lg bg-sky-50 px-2.5 py-1 text-sky-900 hover:bg-sky-100" onClick={() => setTab('internet')}>
+                  Internet: <strong>{planTitle(net)}</strong> till {date(net.endDate)}
+                </button>
+              )}
               {c.activeConnections.map((x) => (
                 <span key={x.id} className="num rounded-lg bg-slate-100 px-2.5 py-1">
                   STB {x.stbNumber}
@@ -200,6 +210,7 @@ export default function CustomerDetailPage() {
                 <>
                   <div className="text-xs text-muted">Outstanding</div>
                   <div className="num text-2xl font-semibold text-danger">{inr(b.outstanding)}</div>
+                  <DueSplit dues={b.dues} />
                   {b.overdueAmount !== '0.00' && <div className="text-xs text-danger">{inr(b.overdueAmount)} overdue since {date(b.oldestDueDate)}</div>}
                 </>
               ) : (
@@ -270,6 +281,7 @@ export default function CustomerDetailPage() {
         onChange={setTab}
         tabs={[
           { id: 'overview', label: 'Overview' },
+          { id: 'internet', label: 'Internet' },
           { id: 'bills', label: 'Bills' },
           { id: 'payments', label: 'Payments' },
           { id: 'ledger', label: 'Ledger' },
@@ -310,7 +322,7 @@ export default function CustomerDetailPage() {
             />
           </Card>
           <Card
-            title="Subscription & billing"
+            title="Cable subscription & billing"
             actions={
               can('billing:manage') &&
               (live ? (
@@ -335,7 +347,7 @@ export default function CustomerDetailPage() {
             }
           >
             {!s ? (
-              <p className="text-sm text-muted">No subscription yet — this customer is not being billed.</p>
+              <p className="text-sm text-muted">No cable subscription yet — this customer is not being billed for cable.</p>
             ) : (
               <div className="space-y-4">
                 <DescriptionList
@@ -393,6 +405,7 @@ export default function CustomerDetailPage() {
         </div>
       )}
 
+      {tab === 'internet' && <CustomerInternet customer={c} onChanged={done} />}
       {tab === 'bills' && <BillsTab customerId={id} onChanged={refresh} />}
       {tab === 'payments' && <PaymentsTab customerId={id} onChanged={refresh} />}
       {tab === 'ledger' && <LedgerTab customerId={id} />}
@@ -475,8 +488,20 @@ export default function CustomerDetailPage() {
         open={dialog === 'debit'}
         onClose={close}
         title="Extra charge"
-        extra={(st, set) => <Field label="What is it for?" required>{(fid) => <Input id={fid} value={st.description ?? ''} onChange={(e) => set('description', e.target.value)} placeholder="e.g. Reconnection fee" />}</Field>}
-        onSubmit={(v, key) => api('POST', `/customers/${id}/debits`, { body: { amount: v.amount, description: v.description, reason: v.reason }, idempotencyKey: key }).then(() => done('Charge added'))}
+        extra={(st, set) => (
+          <>
+            <Field label="What is it for?" required>{(fid) => <Input id={fid} value={st.description ?? ''} onChange={(e) => set('description', e.target.value)} placeholder="e.g. Reconnection fee, router" />}</Field>
+            <Field label="Counts as">
+              {(fid) => (
+                <Select id={fid} value={st.service ?? 'CABLE'} onChange={(e) => set('service', e.target.value)}>
+                  <option value="CABLE">Cable</option>
+                  <option value="INTERNET">Internet</option>
+                </Select>
+              )}
+            </Field>
+          </>
+        )}
+        onSubmit={(v, key) => api('POST', `/customers/${id}/debits`, { body: { amount: v.amount, description: v.description, service: v.service ?? 'CABLE', reason: v.reason }, idempotencyKey: key }).then(() => done('Charge added'))}
       />
       <MoneyReasonDialog
         open={dialog === 'refund'}
@@ -536,6 +561,7 @@ interface InvoiceRow {
   id: string;
   invoiceNumber: string;
   kind: string;
+  service: string;
   periodStart: string | null;
   periodEnd: string | null;
   billingDate: string;
@@ -561,7 +587,7 @@ function BillsTab({ customerId, onChanged }: { customerId: string; onChanged: ()
         empty="No bills yet"
         columns={[
           { key: 'no', header: 'Bill', cell: (r) => <span className="num">{r.invoiceNumber}</span> },
-          { key: 'what', header: 'For', cell: (r) => (r.periodStart ? `${date(r.periodStart)} – ${date(r.periodEnd)}` : r.description ?? label(r.kind)) },
+          { key: 'what', header: 'For', cell: (r) => <BillFor r={r} /> },
           { key: 'due', header: 'Due', cell: (r) => date(r.dueDate) },
           { key: 'total', header: 'Amount', align: 'right', cell: (r) => inr(r.total) },
           { key: 'paid', header: 'Paid', align: 'right', cell: (r) => inr(r.amountPaid) },
@@ -571,7 +597,7 @@ function BillsTab({ customerId, onChanged }: { customerId: string; onChanged: ()
             key: 'act',
             header: '',
             cell: (r) =>
-              can('billing:manage') && r.displayStatus !== 'CANCELLED' ? (
+              can('billing:manage') && r.displayStatus !== 'CANCELLED' && r.kind !== 'INTERNET' ? (
                 <Button size="sm" variant="ghost" onClick={() => setCancel(r)}>
                   Cancel
                 </Button>
@@ -599,6 +625,8 @@ function BillsTab({ customerId, onChanged }: { customerId: string; onChanged: ()
 interface PaymentRow {
   id: string;
   amount: string;
+  cableAmount: string | null;
+  internetAmount: string | null;
   paymentDate: string;
   mode: string;
   reference: string | null;
@@ -645,6 +673,7 @@ function PaymentsTab({ customerId, onChanged }: { customerId: string; onChanged:
         columns={[
           { key: 'd', header: 'Date', cell: (r) => date(r.paymentDate) },
           { key: 'amt', header: 'Amount', align: 'right', cell: (r) => inr(r.amount) },
+          { key: 'for', header: 'Went to', cell: (r) => <PaymentSplit r={r} /> },
           { key: 'mode', header: 'Mode', cell: (r) => `${label(r.mode)}${r.reference ? ` · ${r.reference}` : ''}` },
           { key: 'by', header: 'Collected by', cell: (r) => `${r.collectedByName ?? '—'} (${label(r.source)})` },
           { key: 'st', header: 'Status', cell: (r) => <PaymentStatus status={r.status} deletedByAgent={r.deletedByAgent} note={r.correctionNote} /> },

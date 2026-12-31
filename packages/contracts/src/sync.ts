@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { businessDate, optionalTrimmed, paginationQuery, uuid } from './common';
 import { VISIT_OUTCOMES } from './fieldops';
-import type { MonthBill } from '@cablenet/domain';
+import { SERVICES, type MonthBill, type ServiceType } from '@cablenet/domain';
 import { PAYMENT_MODES, positiveMoney } from './finance';
 
 /**
@@ -25,6 +25,8 @@ export const paymentOpPayload = z
     amount: positiveMoney,
     mode: z.enum(PAYMENT_MODES),
     reference: z.string().trim().max(100).nullish(),
+    /** What the customer is paying for (empty: oldest bill first). */
+    service: z.enum(SERVICES).nullish(),
     notes: optionalTrimmed(1000),
     provisionalRef,
     /** The server records the visit too (outcome decided from the balance after posting). */
@@ -193,7 +195,11 @@ export interface SyncCustomer {
   advance: string;
   oldestDueDate: string | null;
   nextDueDate: string | null;
-  openInvoices: { id: string; label: string; dueDate: string; balance: string }[];
+  openInvoices: { id: string; label: string; dueDate: string; balance: string; service: ServiceType }[];
+  /** Part of `outstanding` that is for internet (the rest is cable). */
+  internetOutstanding: string;
+  /** The running internet plan, else the next one, else the last one that ended. */
+  internet: SyncInternet | null;
   pendingVerification: string;
   lastPaymentDate: string | null;
   lastPaymentAmount: string | null;
@@ -205,6 +211,18 @@ export interface SyncCustomer {
   /** Monthly bills of the last 13 months, for the month-by-month calendar. */
   bills: MonthBill[];
   recentVisits: { id: string; visitedAt: string; outcome: string; notes: string | null; agentName: string }[];
+}
+
+export interface SyncInternet {
+  planName: string;
+  speedMbps: number;
+  durationMonths: number;
+  price: string;
+  startDate: string;
+  endDate: string;
+  autoRenew: boolean;
+  /** A later plan is already sold. */
+  hasLater: boolean;
 }
 
 export interface SyncPayment {

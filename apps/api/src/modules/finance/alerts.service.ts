@@ -60,7 +60,7 @@ export class AlertsService {
   }
 
   /** Closes open alerts of a type for an entity once the cause is fixed (e.g. a rate was added). */
-  async resolveOpen(db: Database, type: string, entityId: string, resolution: string, actorId: string): Promise<void> {
+  async resolveOpen(db: Database, type: string, entityId: string, resolution: string, actorId: string | null): Promise<void> {
     await db
       .updateTable('systemAlerts')
       .set({ resolvedAt: sql<Date>`now()`, resolvedBy: actorId, resolution })

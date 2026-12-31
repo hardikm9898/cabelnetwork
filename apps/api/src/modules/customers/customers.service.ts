@@ -61,6 +61,12 @@ export class CustomersService {
     if (query.balance === 'OUTSTANDING') q = q.where('b.balance', '>', '0');
     if (query.balance === 'ADVANCE') q = q.where('b.balance', '<', '0');
     if (query.balance === 'SETTLED') q = q.where(sql<boolean>`coalesce(b.balance, 0) = 0`);
+    if (query.service) {
+      const cable = sql<boolean>`EXISTS (SELECT 1 FROM customer_subscriptions cs WHERE cs.customer_id = c.id AND cs.status <> 'ENDED')`;
+      const internet = sql<boolean>`EXISTS (SELECT 1 FROM internet_subscriptions t WHERE t.customer_id = c.id AND t.cancelled_at IS NULL AND t.end_date >= current_date)`;
+      if (query.service !== 'INTERNET') q = q.where(cable);
+      if (query.service !== 'CABLE') q = q.where(internet);
+    }
     if (query.minOutstanding) q = q.where(sql<boolean>`coalesce(b.outstanding, 0) >= ${query.minOutstanding}::numeric`);
     if (query.q) {
       const term = escapeLike(query.q);
@@ -132,6 +138,15 @@ export class CustomersService {
                                    sr.effective_from
                           LIMIT 1) r ON TRUE
             WHERE cs.customer_id = c.id AND cs.status <> 'ENDED' ORDER BY cs.start_date DESC LIMIT 1)`.as('monthlyRate'),
+          // Part of `outstanding` that is for internet; the rest is cable.
+          sql<string>`(SELECT coalesce(sum(i.total - i.amount_paid), 0)::numeric(12,2) FROM invoices i
+            WHERE i.customer_id = c.id AND i.service = 'INTERNET' AND i.status IN ('UNPAID', 'PARTIALLY_PAID'))`.as('internetOutstanding'),
+          // Running internet plan, else the next one, else the last one that ended (null: never had one).
+          sql<{ planName: string; speedMbps: number; startDate: string; endDate: string } | null>`(
+            SELECT json_build_object('planName', t.plan_name, 'speedMbps', t.speed_mbps, 'startDate', t.start_date, 'endDate', t.end_date)
+            FROM internet_subscriptions t WHERE t.customer_id = c.id AND t.cancelled_at IS NULL
+            ORDER BY (current_date BETWEEN t.start_date AND t.end_date) DESC, (t.start_date > current_date) DESC,
+                     CASE WHEN t.start_date > current_date THEN t.start_date END, t.end_date DESC LIMIT 1)`.as('internet'),
         ])
         .select((eb) =>
           eb

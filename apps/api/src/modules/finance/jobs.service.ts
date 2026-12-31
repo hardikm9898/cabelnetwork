@@ -4,6 +4,7 @@ import { businessDateOf } from '@cablenet/domain';
 import { APP_CONFIG, AppConfig } from '../../config/env';
 import { DATABASE, Database } from '../../db/database';
 import { NotificationsService } from '../core/notifications.service';
+import { InternetService } from '../internet/internet.service';
 import { AlertsService } from './alerts.service';
 import { BillingService } from './billing.service';
 import { ReconciliationService } from './reconciliation.service';
@@ -31,6 +32,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     private readonly reconciliation: ReconciliationService,
     private readonly notifications: NotificationsService,
     private readonly alerts: AlertsService,
+    private readonly internet: InternetService,
   ) {}
 
   /** Scheduler heartbeat: when the last pass ran and whether it succeeded. */
@@ -61,6 +63,8 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
           const out: Record<string, unknown> = {};
           out.suspensionStatus = await this.subscriptions.syncStatus(this.db);
           if (await this.billing.hasDueWork(today)) out.billing = await this.billing.run(today, 'SCHEDULED', null);
+          out.internetRenewals = await this.internet.renewDue(today);
+          out.internetExpiry = await this.daily('internet-expiry', today, () => this.internet.notifyExpiring(today));
           out.tempAssignments = await this.notifyTempAssignments(today);
           out.reconciliation = await this.daily('reconciliation', today, () => this.reconciliation.run());
           this.last = { at: new Date(), ok: true, error: null };

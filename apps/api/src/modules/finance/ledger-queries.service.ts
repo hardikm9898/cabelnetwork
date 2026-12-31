@@ -20,11 +20,12 @@ export class LedgerQueriesService {
   async balance(customerId: string, user: AuthUser) {
     await this.access.assertCanAccess(user, customerId);
     const today = businessDateOf(new Date());
-    const [summary, open, lastPayment, pending] = await Promise.all([
+    const [summary, dues, open, lastPayment, pending] = await Promise.all([
       this.ledger.summary(this.db, customerId),
+      this.ledger.dues(this.db, customerId),
       this.db
         .selectFrom('invoices')
-        .select(['id', 'invoiceNumber', 'kind', 'periodStart', 'periodEnd', 'billingDate', 'dueDate', 'total', 'amountPaid', 'status'])
+        .select(['id', 'invoiceNumber', 'kind', 'service', 'periodStart', 'periodEnd', 'billingDate', 'dueDate', 'total', 'amountPaid', 'status'])
         .where('customerId', '=', customerId)
         .where('status', 'in', ['UNPAID', 'PARTIALLY_PAID'])
         .orderBy('billingDate')
@@ -47,6 +48,8 @@ export class LedgerQueriesService {
     const overdue = open.filter((i) => i.dueDate < today);
     return {
       ...summary,
+      /** The outstanding, split by what it is for. */
+      dues,
       overdueAmount: fromPaise(overdue.reduce((s, i) => s + toPaise(i.total) - toPaise(i.amountPaid), 0n)),
       oldestDueDate: open[0]?.dueDate ?? null,
       openInvoices: open.map((i) => ({ ...i, balance: fromPaise(toPaise(i.total) - toPaise(i.amountPaid)), overdue: i.dueDate < today })),
@@ -120,6 +123,7 @@ export class LedgerQueriesService {
       .selectFrom('payments as p')
       .leftJoin('users as u', 'u.id', 'p.collectedBy')
       .leftJoin('paymentReversals as pr', 'pr.paymentId', 'p.id')
+      .leftJoin('paymentServiceSplit as ps', 'ps.paymentId', 'p.id')
       .where('p.customerId', '=', customerId);
     const [items, total] = await Promise.all([
       q
@@ -133,6 +137,9 @@ export class LedgerQueriesService {
           'p.source',
           'u.fullName as collectedByName',
           'p.createdAt',
+          'p.service',
+          'ps.cable as cableAmount',
+          'ps.internet as internetAmount',
           sql<string | null>`coalesce(pr.reason, CASE WHEN p.status = 'FAILED' THEN p.verification_note END)`.as('correctionNote'),
           sql<boolean>`EXISTS (SELECT 1 FROM users x WHERE x.role = 'AGENT' AND x.id = coalesce(pr.approved_by, CASE WHEN p.status = 'FAILED' THEN p.verified_by END))`.as('deletedByAgent'),
         ])

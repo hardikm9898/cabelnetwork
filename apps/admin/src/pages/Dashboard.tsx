@@ -9,11 +9,24 @@ import { AgentSelect, AreaSelect, SocietySelect } from '../components/shared';
 import { ChartCard, HBars, Lines, Meter, ORDINAL, StackedBars } from '../components/charts';
 import { Card, cx, DataTable, ErrorNote, Field, Input, PageHeader, Select, Spinner } from '../components/ui';
 
+interface ServiceFigures {
+  customers: number;
+  billed: string;
+  collected: string;
+  todayCollected: string;
+  outstanding: string;
+}
 interface Overview {
   filters: { from: string; to: string };
   kpis: Record<string, number | string>;
+  services: {
+    cable: ServiceFigures;
+    internet: ServiceFigures & { expiring: number; expired: number };
+    /** Collected, but no bill has used it yet. */
+    advance: { collected: string; todayCollected: string };
+  };
   dailyCollection: { date: string; cash: string; upi: string; other: string; total: string }[];
-  monthlyTrend: { month: string; billed: string; collected: string }[];
+  monthlyTrend: { month: string; billed: string; collected: string; cable: string; internet: string; advance: string }[];
   agentPerformance: {
     agentId: string;
     agent: string;
@@ -81,6 +94,38 @@ const SimpleTable = ({ head, rows }: { head: string[]; rows: (string | number)[]
     </tbody>
   </table>
 );
+
+/** How much came from cable and how much from internet. */
+function ServicesCard({ s, total }: { s: Overview['services']; total: Overview['kpis'] }) {
+  const rows: [string, string, string, string, string, string][] = [
+    ['Cable', String(s.cable.customers), inr(s.cable.todayCollected), inr(s.cable.collected), inr(s.cable.billed), inr(s.cable.outstanding)],
+    ['Internet', String(s.internet.customers), inr(s.internet.todayCollected), inr(s.internet.collected), inr(s.internet.billed), inr(s.internet.outstanding)],
+    ['Advance (not used yet)', '', inr(s.advance.todayCollected), inr(s.advance.collected), '', ''],
+    ['Total', '', inr(total.todayCollection as string), inr(total.periodCollection as string), inr(total.periodBilled as string), inr(total.totalOutstanding as string)],
+  ];
+  return (
+    <Card
+      title="Cable and internet"
+      actions={
+        <Link to="/reports/service-customer" className="text-sm text-brand-800 hover:underline">
+          Customer-wise report
+        </Link>
+      }
+    >
+      <div className="overflow-x-auto" data-testid="services">
+        <SimpleTable head={['', 'Customers', 'Collected today', 'Collected in period', 'Billed in period', 'Outstanding now']} rows={rows} />
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2 text-sm">
+        <Link to="/internet?status=EXPIRING" className={cx('rounded-lg px-3 py-1.5', s.internet.expiring ? 'bg-amber-50 text-amber-900' : 'bg-slate-100 text-muted')}>
+          <strong>{s.internet.expiring}</strong> internet plan(s) ending in 7 days
+        </Link>
+        <Link to="/internet?status=EXPIRED" className={cx('rounded-lg px-3 py-1.5', s.internet.expired ? 'bg-red-50 text-red-900' : 'bg-slate-100 text-muted')}>
+          <strong>{s.internet.expired}</strong> ended, not renewed
+        </Link>
+      </div>
+    </Card>
+  );
+}
 
 export default function DashboardPage() {
   const [preset, setPreset] = useState<Preset>('month');
@@ -174,6 +219,28 @@ export default function DashboardPage() {
               <AlertTriangle className="size-4" aria-hidden /> {k.openAlerts} alert(s) need attention (reconciliation, cash mismatches, possible duplicates).
             </Link>
           )}
+
+          <div className="grid gap-4 xl:grid-cols-2">
+            <ServicesCard s={data.services} total={k} />
+            <ChartCard
+              title="Cable and internet collection"
+              subtitle="last 12 months"
+              table={
+                <SimpleTable head={['Month', 'Cable', 'Internet', 'Advance', 'Total']} rows={data.monthlyTrend.map((m) => [monthName(m.month), inr(m.cable), inr(m.internet), inr(m.advance), inr(m.collected)])} />
+              }
+            >
+              <StackedBars
+                rows={data.monthlyTrend}
+                x="month"
+                xFormat={monthName}
+                series={[
+                  { key: 'cable', label: 'Cable' },
+                  { key: 'internet', label: 'Internet' },
+                  { key: 'advance', label: 'Advance' },
+                ]}
+              />
+            </ChartCard>
+          </div>
 
           <div className="grid gap-4 xl:grid-cols-3">
             <ChartCard

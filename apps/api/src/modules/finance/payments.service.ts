@@ -153,6 +153,7 @@ export class PaymentsService {
           clientRecordedAt: offline ? offline.clientRecordedAt : (input.receivedAt ?? null),
           reviewFlags: flags,
           notes: input.notes ?? null,
+          service: input.service ?? null,
           provisionalRef: offline?.provisionalRef ?? null,
         })
         .returning(['id'])
@@ -172,7 +173,7 @@ export class PaymentsService {
         action: 'payment.recorded',
         entityType: 'payment',
         entityId: payment.id,
-        after: { customerId: input.customerId, amount: input.amount, mode: input.mode, status, source, flags, provisionalRef: offline?.provisionalRef ?? null },
+        after: { customerId: input.customerId, amount: input.amount, mode: input.mode, service: input.service ?? null, status, source, flags, provisionalRef: offline?.provisionalRef ?? null },
       });
       return { ...(await this.detail(trx, payment.id)), replayed: false };
     }
@@ -186,7 +187,7 @@ export class PaymentsService {
       entryDate: p.paymentDate,
       type: 'PAYMENT',
       amount: -toPaise(p.amount),
-      description: `Payment received (${p.mode.toLowerCase()})`,
+      description: `Payment received (${p.mode.toLowerCase()})${p.service ? ` for ${p.service.toLowerCase()}` : ''}`,
       paymentId: p.id,
       createdBy: actorId,
     });
@@ -313,7 +314,8 @@ export class PaymentsService {
       .selectFrom('payments as p')
       .innerJoin('customers as c', 'c.id', 'p.customerId')
       .leftJoin('users as u', 'u.id', 'p.collectedBy')
-      .leftJoin('paymentReversals as pr', 'pr.paymentId', 'p.id');
+      .leftJoin('paymentReversals as pr', 'pr.paymentId', 'p.id')
+      .leftJoin('paymentServiceSplit as ps', 'ps.paymentId', 'p.id');
     // Agents see only what they collected themselves.
     if (!canReadAllCustomers(user.role)) query = query.where('p.collectedBy', '=', user.id);
     if (q.customerId) query = query.where('p.customerId', '=', q.customerId);
@@ -341,6 +343,9 @@ export class PaymentsService {
           'c.name as customerName',
           'u.fullName as collectedByName',
           'p.collectedBy',
+          'p.service',
+          'ps.cable as cableAmount',
+          'ps.internet as internetAmount',
           sql<string | null>`coalesce(pr.reason, CASE WHEN p.status = 'FAILED' THEN p.verification_note END)`.as('correctionNote'),
           sql<boolean>`EXISTS (SELECT 1 FROM users x WHERE x.role = 'AGENT' AND x.id = coalesce(pr.approved_by, CASE WHEN p.status = 'FAILED' THEN p.verified_by END))`.as('deletedByAgent'),
         ])

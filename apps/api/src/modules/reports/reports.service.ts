@@ -72,8 +72,8 @@ export class ReportsService {
           to ??= today;
           break;
         default:
-          from ??= def.key === 'monthly-collection' ? `${addDays(`${today.slice(0, 8)}01`, -330).slice(0, 8)}01` : '1900-01-01';
-          to ??= def.key === 'customer-ledger' || def.key === 'monthly-collection' ? today : '9999-12-31';
+          from ??= def.key === 'monthly-collection' || def.key === 'service-collection' ? `${addDays(`${today.slice(0, 8)}01`, -330).slice(0, 8)}01` : '1900-01-01';
+          to ??= ['customer-ledger', 'monthly-collection', 'service-collection'].includes(def.key) ? today : '9999-12-31';
       }
     }
     if (!isBusinessDate(from) || !isBusinessDate(to)) throw badRequest('INVALID_DATE', 'Dates must be YYYY-MM-DD');

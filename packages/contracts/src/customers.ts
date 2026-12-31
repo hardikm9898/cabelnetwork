@@ -70,6 +70,8 @@ export const listCustomersQuery = paginationQuery.extend({
   status: z.enum(CUSTOMER_STATUSES).optional(),
   /** OUTSTANDING: balance > 0, ADVANCE: balance < 0, SETTLED: balance = 0. */
   balance: z.enum(['OUTSTANDING', 'ADVANCE', 'SETTLED']).optional(),
+  /** CABLE: billed for cable. INTERNET: has a running or coming internet plan. BOTH: both. */
+  service: z.enum(['CABLE', 'INTERNET', 'BOTH']).optional(),
   minOutstanding: z
     .string()
     .regex(/^\d{1,10}(\.\d{1,2})?$/)

@@ -1,8 +1,9 @@
 import { RawBuilder, sql } from 'kysely';
+import { durationSql, internetRanked, isExpiring } from '../internet/internet-queries';
 import type { ReportColumn } from './exporters';
 
 /**
- * The 18 business reports (brief §14). Each is one parameterised SQL statement whose output
+ * The business reports (brief §14, plus the cable / internet ones). Each is one parameterised SQL statement whose output
  * aliases are the snake_case form of the column keys; the generic runner adds search, sorting,
  * pagination, totals and exports. All money is computed in SQL numeric (never floats).
  */
@@ -50,6 +51,8 @@ function scope(f: ReportFilters, alias = 'cu') {
   return sql.join(parts, sql` AND `);
 }
 
+/** Charges whose bill was cancelled later (deleted or re-billed) do not count as billed. */
+const notCancelled = sql`NOT EXISTS (SELECT 1 FROM invoices ci WHERE ci.id = e.invoice_id AND ci.status = 'CANCELLED')`;
 const between = (expr: RawBuilder<unknown>, f: ReportFilters) => sql`${expr} BETWEEN ${f.from}::date AND ${f.to}::date`;
 const istDate = (col: string) => sql`(${sql.ref(col)} AT TIME ZONE 'Asia/Kolkata')::date`;
 
@@ -65,7 +68,9 @@ const openInvoiceStats = (f: ReportFilters) => sql`
   LEFT JOIN LATERAL (
     SELECT count(*) AS open_invoices,
            min(i.due_date) FILTER (WHERE i.due_date < ${f.today}::date) AS oldest_due,
-           coalesce(sum(i.total - i.amount_paid) FILTER (WHERE i.due_date < ${f.today}::date), 0) AS overdue_amount
+           coalesce(sum(i.total - i.amount_paid) FILTER (WHERE i.due_date < ${f.today}::date), 0) AS overdue_amount,
+           coalesce(sum(i.total - i.amount_paid) FILTER (WHERE i.service = 'CABLE'), 0) AS cable_due,
+           coalesce(sum(i.total - i.amount_paid) FILTER (WHERE i.service = 'INTERNET'), 0) AS internet_due
     FROM invoices i WHERE i.customer_id = cu.id AND i.status IN ('UNPAID', 'PARTIALLY_PAID')
   ) oi ON TRUE`;
 
@@ -117,6 +122,8 @@ export const REPORTS: ReportDefinition[] = [
       c('society', 'Society'),
       c('agent', 'Agent'),
       c('outstanding', 'Outstanding', 'money', true),
+      c('cableDue', 'Cable due', 'money', true),
+      c('internetDue', 'Internet due', 'money', true),
       c('overdueAmount', 'Overdue', 'money', true),
       c('oldestDueDate', 'Oldest due', 'date'),
       c('daysOverdue', 'Days overdue', 'number'),
@@ -124,7 +131,7 @@ export const REPORTS: ReportDefinition[] = [
     ],
     query: (f) => sql`
       SELECT cu.customer_code, cu.name, cu.mobile, so.name AS society, ag.full_name AS agent,
-             cb.outstanding, oi.overdue_amount, oi.oldest_due AS oldest_due_date,
+             cb.outstanding, oi.cable_due, oi.internet_due, oi.overdue_amount, oi.oldest_due AS oldest_due_date,
              CASE WHEN oi.oldest_due IS NULL THEN 0 ELSE ${f.today}::date - oi.oldest_due END AS days_overdue,
              oi.open_invoices
       FROM customers cu ${customerJoins} ${openInvoiceStats(f)}
@@ -240,7 +247,7 @@ export const REPORTS: ReportDefinition[] = [
       )
       SELECT to_char(m.m, 'YYYY-MM') AS month,
         (SELECT coalesce(sum(e.amount), 0) FROM ledger_entries e JOIN customers cu ON cu.id = e.customer_id
-          WHERE e.type = 'CHARGE' AND date_trunc('month', e.entry_date) = m.m AND ${scope(f)}) AS billed,
+          WHERE e.type = 'CHARGE' AND date_trunc('month', e.entry_date) = m.m AND ${notCancelled} AND ${scope(f)}) AS billed,
         coalesce(sum(p.amount), 0) AS collected,
         coalesce(sum(p.amount) FILTER (WHERE p.mode = 'CASH'), 0) AS cash,
         coalesce(sum(p.amount) FILTER (WHERE p.mode = 'UPI'), 0) AS upi,
@@ -307,7 +314,7 @@ export const REPORTS: ReportDefinition[] = [
         (SELECT coalesce(sum(cb.outstanding), 0) FROM customers cu JOIN customer_balances cb ON cb.customer_id = cu.id WHERE cu.society_id = so.id) AS outstanding
       FROM societies so LEFT JOIN areas ar ON ar.id = so.area_id
       CROSS JOIN LATERAL (SELECT coalesce(sum(e.amount), 0) AS billed FROM ledger_entries e JOIN customers cu ON cu.id = e.customer_id
-                          WHERE cu.society_id = so.id AND e.type = 'CHARGE' AND ${between(sql`e.entry_date`, f)}) b
+                          WHERE cu.society_id = so.id AND e.type = 'CHARGE' AND ${notCancelled} AND ${between(sql`e.entry_date`, f)}) b
       CROSS JOIN LATERAL (SELECT coalesce(sum(x.amount), 0) AS collected FROM payments x JOIN customers cu ON cu.id = x.customer_id
                           WHERE cu.society_id = so.id AND x.status = 'CONFIRMED' AND ${between(sql`x.payment_date`, f)}) p
       WHERE so.deleted_at IS NULL ${f.areaId ? sql`AND so.area_id = ${f.areaId}::uuid` : sql``} ${f.societyId ? sql`AND so.id = ${f.societyId}::uuid` : sql``}`,
@@ -580,6 +587,162 @@ export const REPORTS: ReportDefinition[] = [
       FROM payment_reversals r JOIN payments p ON p.id = r.payment_id JOIN customers cu ON cu.id = p.customer_id
       LEFT JOIN users cb ON cb.id = p.collected_by JOIN users ab ON ab.id = r.approved_by
       WHERE ${between(istDate('r.created_at'), f)} ${f.agentId ? sql`AND p.collected_by = ${f.agentId}::uuid` : sql``}`,
+  },
+  {
+    key: 'service-collection',
+    title: 'Cable and Internet Collection',
+    description: 'How much was billed and collected for cable and for internet, month by month.',
+    filters: ['dateRange', 'agentId', 'societyId', 'areaId'],
+    defaultRange: 'none',
+    defaultSort: 'month',
+    pdf: true,
+    columns: [
+      c('month', 'Month'),
+      c('cableBilled', 'Cable billed', 'money', true),
+      c('internetBilled', 'Internet billed', 'money', true),
+      c('cableCollected', 'Cable collected', 'money', true),
+      c('internetCollected', 'Internet collected', 'money', true),
+      c('advanceCollected', 'Advance (not used yet)', 'money', true),
+      c('collected', 'Total collected', 'money', true),
+    ],
+    query: (f) => sql`
+      WITH months AS (
+        SELECT generate_series(date_trunc('month', ${f.from}::date), date_trunc('month', ${f.to}::date), interval '1 month')::date AS m
+      ), billed AS (
+        SELECT date_trunc('month', e.entry_date)::date AS m, i.service, sum(e.amount) AS amount
+        FROM ledger_entries e JOIN invoices i ON i.id = e.invoice_id JOIN customers cu ON cu.id = e.customer_id
+        WHERE e.type = 'CHARGE' AND i.status <> 'CANCELLED' AND ${between(sql`e.entry_date`, f)} AND ${scope(f)}
+        GROUP BY 1, 2
+      ), paid AS (
+        SELECT date_trunc('month', p.payment_date)::date AS m, sum(p.cable) AS cable, sum(p.internet) AS internet, sum(p.unapplied) AS unapplied, sum(p.amount) AS amount
+        FROM payment_service_split p JOIN customers cu ON cu.id = p.customer_id
+        WHERE ${between(sql`p.payment_date`, f)} ${f.agentId ? sql`AND p.collected_by = ${f.agentId}::uuid` : sql``} AND ${scope({ ...f, agentId: undefined })}
+        GROUP BY 1
+      )
+      SELECT to_char(m.m, 'YYYY-MM') AS month,
+             coalesce((SELECT amount FROM billed b WHERE b.m = m.m AND b.service = 'CABLE'), 0) AS cable_billed,
+             coalesce((SELECT amount FROM billed b WHERE b.m = m.m AND b.service = 'INTERNET'), 0) AS internet_billed,
+             coalesce(p.cable, 0) AS cable_collected, coalesce(p.internet, 0) AS internet_collected,
+             coalesce(p.unapplied, 0) AS advance_collected, coalesce(p.amount, 0) AS collected
+      FROM months m LEFT JOIN paid p ON p.m = m.m`,
+  },
+  {
+    key: 'service-customer',
+    title: 'Customer-wise Cable and Internet',
+    description: 'For each customer: billed, collected and still due, for cable and for internet.',
+    filters: ['dateRange', 'societyId', 'areaId', 'agentId', 'status'],
+    statusOptions: ['CABLE', 'INTERNET', 'BOTH'],
+    defaultRange: 'month',
+    defaultSort: 'customerCode',
+    pdf: true,
+    columns: [
+      c('customerCode', 'Customer ID'),
+      c('name', 'Name'),
+      c('society', 'Society'),
+      c('agent', 'Agent'),
+      c('cableBilled', 'Cable billed', 'money', true),
+      c('cableCollected', 'Cable collected', 'money', true),
+      c('cableDue', 'Cable due now', 'money', true),
+      c('internetBilled', 'Internet billed', 'money', true),
+      c('internetCollected', 'Internet collected', 'money', true),
+      c('internetDue', 'Internet due now', 'money', true),
+      c('advanceCollected', 'Advance (not used yet)', 'money', true),
+      c('collected', 'Total collected', 'money', true),
+    ],
+    query: (f) => sql`
+      WITH billed AS (
+        SELECT e.customer_id, sum(e.amount) FILTER (WHERE i.service = 'CABLE') AS cable, sum(e.amount) FILTER (WHERE i.service = 'INTERNET') AS internet
+        FROM ledger_entries e JOIN invoices i ON i.id = e.invoice_id
+        WHERE e.type = 'CHARGE' AND i.status <> 'CANCELLED' AND ${between(sql`e.entry_date`, f)}
+        GROUP BY e.customer_id
+      ), paid AS (
+        SELECT customer_id, sum(cable) AS cable, sum(internet) AS internet, sum(unapplied) AS unapplied, sum(amount) AS amount
+        FROM payment_service_split WHERE ${between(sql`payment_date`, f)}
+        GROUP BY customer_id
+      ), due AS (
+        SELECT customer_id, sum(total - amount_paid) FILTER (WHERE service = 'CABLE') AS cable, sum(total - amount_paid) FILTER (WHERE service = 'INTERNET') AS internet
+        FROM invoices WHERE status IN ('UNPAID', 'PARTIALLY_PAID')
+        GROUP BY customer_id
+      ), rows AS (
+        SELECT cu.customer_code, cu.name, so.name AS society, ag.full_name AS agent,
+               coalesce(b.cable, 0) AS cable_billed, coalesce(p.cable, 0) AS cable_collected, coalesce(d.cable, 0) AS cable_due,
+               coalesce(b.internet, 0) AS internet_billed, coalesce(p.internet, 0) AS internet_collected, coalesce(d.internet, 0) AS internet_due,
+               coalesce(p.unapplied, 0) AS advance_collected, coalesce(p.amount, 0) AS collected
+        FROM customers cu ${customerJoins}
+        LEFT JOIN billed b ON b.customer_id = cu.id LEFT JOIN paid p ON p.customer_id = cu.id LEFT JOIN due d ON d.customer_id = cu.id
+        WHERE ${scope(f)} AND (b.customer_id IS NOT NULL OR p.customer_id IS NOT NULL OR d.customer_id IS NOT NULL)
+      )
+      SELECT * FROM rows
+      WHERE TRUE ${f.status === 'CABLE' || f.status === 'BOTH' ? sql`AND cable_billed + cable_collected + cable_due > 0` : sql``}
+        ${f.status === 'INTERNET' || f.status === 'BOTH' ? sql`AND internet_billed + internet_collected + internet_due > 0` : sql``}`,
+  },
+  {
+    key: 'internet-customers',
+    title: 'Internet Customers',
+    description: 'Each internet customer with plan, speed, expiry date, price, paid and due.',
+    filters: ['societyId', 'areaId', 'agentId', 'status'],
+    statusOptions: ['ACTIVE', 'EXPIRING', 'EXPIRED', 'UPCOMING'],
+    defaultRange: 'none',
+    defaultSort: 'endDate',
+    pdf: true,
+    columns: [
+      c('customerCode', 'Customer ID'),
+      c('name', 'Name'),
+      c('mobile', 'Mobile'),
+      c('society', 'Society'),
+      c('agent', 'Agent'),
+      c('plan', 'Plan'),
+      c('speedMbps', 'Mbps', 'number'),
+      c('duration', 'Length'),
+      c('startDate', 'Start', 'date'),
+      c('endDate', 'Ends', 'date'),
+      c('daysLeft', 'Days left', 'number'),
+      c('status', 'Status'),
+      c('price', 'Price', 'money', true),
+      c('paid', 'Paid', 'money', true),
+      c('due', 'Due', 'money', true),
+    ],
+    query: (f) => sql`
+      SELECT cu.customer_code, cu.name, cu.mobile, so.name AS society, ag.full_name AS agent, t.plan_name AS plan, t.speed_mbps,
+             ${durationSql} AS duration, t.start_date, t.end_date,
+             CASE WHEN t.status = 'ACTIVE' THEN t.end_date - ${f.today}::date END AS days_left, t.status,
+             t.price, i.amount_paid AS paid, t.price - i.amount_paid AS due
+      FROM (${internetRanked(f.today)}) t JOIN customers cu ON cu.id = t.customer_id ${customerJoins}
+      JOIN invoices i ON i.id = t.invoice_id
+      WHERE cu.deleted_at IS NULL AND ${scope(f)}
+        AND ${
+          !f.status
+            ? sql`t.rank = 1`
+            : f.status === 'EXPIRING'
+              ? isExpiring(f.today)
+              : f.status === 'EXPIRED'
+                ? sql`t.status = 'EXPIRED' AND NOT t.has_later`
+                : sql`t.status = ${f.status}`
+        }`,
+  },
+  {
+    key: 'internet-plan-sales',
+    title: 'Internet Plan Sales',
+    description: 'Plans started in the period: how many of each were sold, for how much, and what is paid.',
+    filters: ['dateRange', 'societyId', 'areaId', 'agentId'],
+    defaultRange: 'month',
+    defaultSort: '-amount',
+    pdf: true,
+    columns: [
+      c('plan', 'Plan'),
+      c('speedMbps', 'Mbps', 'number'),
+      c('duration', 'Length'),
+      c('sold', 'Sold', 'number', true),
+      c('amount', 'Amount', 'money', true),
+      c('paid', 'Paid', 'money', true),
+      c('due', 'Due', 'money', true),
+    ],
+    query: (f) => sql`
+      SELECT t.plan_name AS plan, t.speed_mbps, ${durationSql} AS duration, count(*) AS sold,
+             sum(t.price) AS amount, sum(i.amount_paid) AS paid, sum(t.price - i.amount_paid) AS due
+      FROM internet_subscriptions t JOIN customers cu ON cu.id = t.customer_id JOIN invoices i ON i.id = t.invoice_id
+      WHERE t.cancelled_at IS NULL AND ${between(sql`t.start_date`, f)} AND ${scope(f)}
+      GROUP BY t.plan_name, t.speed_mbps, t.duration_months`,
   },
 ];
 

@@ -22,7 +22,7 @@ Design documents live in [docs/](docs/). Start with [BUSINESS_REQUIREMENTS.md](d
 ```
 apps/api            NestJS REST API (/api/v1) + CLI (migrations, bootstrap, run-jobs)
   db/migrations     plain SQL migrations (applied in order, checksum-verified; server refuses to start if any are pending)
-  src/modules       auth, people, geography, customers, assignments, finance, fieldops, reports, collections, sync, imports, core
+  src/modules       auth, people, geography, customers, assignments, finance, internet, fieldops, reports, collections, sync, imports, core
   test/             integration tests against real PostgreSQL (Testcontainers)
 apps/admin          React admin web (Vite, Tailwind, TanStack Query, Recharts)
   e2e/              Playwright end-to-end tests + demo seed (synthetic data, via the API)

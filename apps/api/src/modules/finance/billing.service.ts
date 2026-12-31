@@ -410,6 +410,8 @@ export class BillingService {
       await this.ledger.lockCustomer(trx, head.customerId);
       const inv = await trx.selectFrom('invoices').selectAll().where('id', '=', invoiceId).forUpdate().executeTakeFirstOrThrow();
       if (inv.status === 'CANCELLED') throw conflict('INVOICE_ALREADY_CANCELLED', 'Invoice is already cancelled');
+      // The bill and the plan belong together; the Internet tab changes or deletes both at once.
+      if (inv.kind === 'INTERNET') throw conflict('INTERNET_BILL', "This is an internet plan's bill: edit or delete the plan on the customer's Internet tab");
       // Cancelling a bill waives it: same approval limit as credits (security review M-6).
       await assertWithinApprovalLimit(trx, this.settings, actor, inv.customerId, inv.total);
 
@@ -441,6 +443,7 @@ export class BillingService {
     const today = businessDateOf(new Date());
     let query = this.db.selectFrom('invoices as i').innerJoin('customers as c', 'c.id', 'i.customerId');
     if (q.customerId) query = query.where('i.customerId', '=', q.customerId);
+    if (q.service) query = query.where('i.service', '=', q.service);
     if (q.from) query = query.where('i.billingDate', '>=', q.from);
     if (q.to) query = query.where('i.billingDate', '<=', q.to);
     switch (q.status) {

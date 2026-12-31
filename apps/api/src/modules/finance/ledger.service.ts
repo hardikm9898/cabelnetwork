@@ -7,11 +7,12 @@ import {
   OpenInvoice,
   Paise,
   planAllocation,
+  SERVICES,
   splitBalance,
   toPaise,
 } from '@cablenet/domain';
 import { DATABASE, Database } from '../../db/database';
-import type { LedgerType } from '../../db/schema';
+import type { LedgerType, Service } from '../../db/schema';
 import { notFound } from '../../common/errors';
 
 export interface LedgerPosting {
@@ -33,6 +34,12 @@ export interface BalanceSummary {
   balance: string;
   outstanding: string;
   advance: string;
+}
+
+/** Unpaid bills per service. Their sum is the outstanding (advance never coexists with an open bill). */
+export interface ServiceDues {
+  cable: string;
+  internet: string;
 }
 
 export type NumberPrefix = 'INV' | 'RCPT' | 'CRN' | 'RFD' | 'CHO';
@@ -143,22 +150,35 @@ export class LedgerService {
     return { balance: fromPaise(b), outstanding: fromPaise(outstanding), advance: fromPaise(advance) };
   }
 
+  async dues(db: Database, customerId: string): Promise<ServiceDues> {
+    const r = await db
+      .selectFrom('invoices')
+      .select([
+        sql<string>`coalesce(sum(total - amount_paid) FILTER (WHERE service = 'CABLE'), 0)`.as('cable'),
+        sql<string>`coalesce(sum(total - amount_paid) FILTER (WHERE service = 'INTERNET'), 0)`.as('internet'),
+      ])
+      .where('customerId', '=', customerId)
+      .where('status', 'in', ['UNPAID', 'PARTIALLY_PAID'])
+      .executeTakeFirstOrThrow();
+    return { cable: fromPaise(toPaise(r.cable)), internet: fromPaise(toPaise(r.internet)) };
+  }
+
   // ---------------------------------------------------------------------------
   // Allocation
   // ---------------------------------------------------------------------------
 
   /** Unallocated part of every live credit (confirmed payments + active credit notes), oldest first. */
   async openCredits(db: Database, customerId: string): Promise<(OpenCredit & { kind: 'P' | 'C'; id: string; date: string })[]> {
-    const rows = await sql<{ kind: 'P' | 'C'; id: string; d: string; remaining: string; target: string | null }>`
+    const rows = await sql<{ kind: 'P' | 'C'; id: string; d: string; remaining: string; target: string | null; service: Service | null }>`
       SELECT 'P' AS kind, p.id, p.payment_date AS d, p.created_at,
              p.amount - coalesce((SELECT sum(a.amount) FROM allocations a WHERE a.payment_id = p.id), 0) AS remaining,
-             NULL::uuid AS target
+             NULL::uuid AS target, p.service
       FROM payments p
       WHERE p.customer_id = ${customerId} AND p.status = 'CONFIRMED'
       UNION ALL
       SELECT 'C', c.id, c.credit_date, c.created_at,
              c.amount - coalesce((SELECT sum(a.amount) FROM allocations a WHERE a.credit_note_id = c.id), 0),
-             c.target_invoice_id
+             c.target_invoice_id, NULL
       FROM credit_notes c
       WHERE c.customer_id = ${customerId} AND c.status = 'ACTIVE'
       ORDER BY d, created_at, id
@@ -171,6 +191,7 @@ export class LedgerService {
         ref: `${r.kind}:${r.id}`,
         remaining: toPaise(r.remaining),
         targetInvoiceId: r.target,
+        service: r.service,
       }))
       .filter((c) => c.remaining > 0n);
   }
@@ -179,7 +200,7 @@ export class LedgerService {
   async openInvoices(db: Database, customerId: string): Promise<OpenInvoice[]> {
     const rows = await db
       .selectFrom('invoices')
-      .select(['id', sql<string>`total - amount_paid`.as('remaining')])
+      .select(['id', 'service', sql<string>`total - amount_paid`.as('remaining')])
       .where('customerId', '=', customerId)
       .where('status', 'in', ['UNPAID', 'PARTIALLY_PAID'])
       .orderBy(sql`kind = 'OPENING_BALANCE'`, 'desc')
@@ -188,7 +209,7 @@ export class LedgerService {
       .orderBy('createdAt')
       .orderBy('id')
       .execute();
-    return rows.map((r) => ({ id: r.id, remaining: toPaise(r.remaining) }));
+    return rows.map((r) => ({ id: r.id, service: r.service, remaining: toPaise(r.remaining) }));
   }
 
   /**
@@ -197,7 +218,9 @@ export class LedgerService {
    * 1. If an older invoice is open while a newer one holds money (after a reversal, a
    *    cancellation or a back-dated opening balance), the newer invoices' allocations are
    *    released with compensating rows, so the money can flow to the oldest debt first.
-   *    Discounts targeted at a specific invoice stay where they are.
+   *    Discounts targeted at a specific invoice stay where they are. Money paid for one service
+   *    (payments.service) stays on that service's bills, oldest first among them; if it went to
+   *    the other service because nothing else was open, it comes back when its own bill opens.
    * 2. Unallocated credit is then planned FIFO (packages/domain planAllocation).
    *
    * In the normal flow step 1 finds nothing to release. Idempotent; must run inside the
@@ -233,7 +256,7 @@ export class LedgerService {
   private async releaseOutOfOrder(trx: Database, customerId: string, actorId: string | null): Promise<void> {
     const ordered = await trx
       .selectFrom('invoices')
-      .select(['id', 'status', sql<string>`amount_paid`.as('paid')])
+      .select(['id', 'status', 'service', sql<string>`amount_paid`.as('paid')])
       .where('customerId', '=', customerId)
       .where('status', 'in', ['UNPAID', 'PARTIALLY_PAID', 'PAID'])
       .orderBy(sql`kind = 'OPENING_BALANCE'`, 'desc')
@@ -244,14 +267,30 @@ export class LedgerService {
       .execute();
     const firstOpen = ordered.findIndex((i) => i.status !== 'PAID');
     if (firstOpen < 0) return;
-    const later = ordered.slice(firstOpen + 1).filter((i) => toPaise(i.paid) > 0n).map((i) => i.id);
-    if (later.length === 0) return;
+    const paid = (list: typeof ordered) => list.filter((i) => toPaise(i.paid) > 0n).map((i) => i.id);
+    const later = paid(ordered.slice(firstOpen + 1));
+    // Per service: bills newer than its oldest open one, and whether it has an open one at all.
+    const laterOwn: string[] = [];
+    const openServices: string[] = [];
+    for (const service of SERVICES) {
+      const own = ordered.filter((i) => i.service === service);
+      const open = own.findIndex((i) => i.status !== 'PAID');
+      if (open < 0) continue;
+      openServices.push(service);
+      laterOwn.push(...paid(own.slice(open + 1)));
+    }
+    const withMoney = paid(ordered);
+    if (withMoney.length === 0) return;
     const res = await sql<{ invoiceId: string }>`
       INSERT INTO allocations (customer_id, payment_id, credit_note_id, invoice_id, refund_id, amount, reverses_allocation_id, created_by)
       SELECT a.customer_id, a.payment_id, a.credit_note_id, a.invoice_id, a.refund_id, -a.amount, a.id, ${actorId}
       FROM allocations a
+      JOIN invoices i ON i.id = a.invoice_id
       LEFT JOIN credit_notes c ON c.id = a.credit_note_id
-      WHERE a.invoice_id IN (${sql.join(later)})
+      LEFT JOIN payments p ON p.id = a.payment_id
+      WHERE a.invoice_id = ANY(${withMoney}::uuid[])
+        AND CASE WHEN p.service = i.service THEN a.invoice_id = ANY(${laterOwn}::uuid[])
+                 ELSE a.invoice_id = ANY(${later}::uuid[]) OR coalesce(p.service = ANY(${openServices}::text[]), false) END
         AND a.amount > 0
         AND NOT EXISTS (SELECT 1 FROM allocations r WHERE r.reverses_allocation_id = a.id)
         AND (c.target_invoice_id IS DISTINCT FROM a.invoice_id)
@@ -325,6 +364,7 @@ export class LedgerService {
         'a.creditNoteId',
         'i.invoiceNumber',
         'i.kind as invoiceKind',
+        'i.service as invoiceService',
         'i.periodStart',
         'i.periodEnd',
         'p.clientTxnId',

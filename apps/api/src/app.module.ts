@@ -52,6 +52,8 @@ import { SyncController } from './modules/sync/sync.controller';
 import { ImportsController } from './modules/imports/imports.controller';
 import { ImportsService } from './modules/imports/imports.service';
 import { SyncService } from './modules/sync/sync.service';
+import { InternetController } from './modules/internet/internet.controller';
+import { InternetService } from './modules/internet/internet.service';
 
 /**
  * Root module. Guard order matters: Throttler → Auth (who are you) → Permissions (may you).
@@ -113,6 +115,7 @@ export class AppModule {
         CollectionsController,
         SyncController,
         ImportsController,
+        InternetController,
       ],
       providers: [
         { provide: APP_CONFIG, useValue: cfg },
@@ -141,6 +144,7 @@ export class AppModule {
         CollectionsService,
         SyncService,
         ImportsService,
+        InternetService,
         { provide: APP_GUARD, useClass: ThrottlerGuard },
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: PermissionsGuard },

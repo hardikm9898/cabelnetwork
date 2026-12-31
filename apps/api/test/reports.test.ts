@@ -142,9 +142,9 @@ describe('dashboard, reports, field operations', () => {
   });
 
   describe('reports', () => {
-    it('lists 18 reports', async () => {
+    it('lists 22 reports', async () => {
       const res = await h.as(h.superAdminToken).get('/api/v1/reports').expect(200);
-      expect(res.body.data).toHaveLength(18);
+      expect(res.body.data).toHaveLength(22);
     });
 
     it('every report runs as JSON and exports to Excel and PDF', async () => {

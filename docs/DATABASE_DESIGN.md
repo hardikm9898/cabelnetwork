@@ -300,6 +300,8 @@ CREATE TABLE invoice_items (
 );
 ```
 
+**Internet (migration `0010_internet.sql`, rules in FINANCIAL_LOGIC §11).** `internet_plans` is the price list; `internet_subscriptions` has one row per term sold, with a copy of the plan and its current bill (`invoice_id`). An exclusion constraint stops two live terms of one customer from overlapping. `invoices.service` (`CABLE` / `INTERNET`) says what a bill is for, `payments.service` what the customer said they were paying for, and the view `payment_service_split` how each confirmed payment was really used.
+
 ## 6. Payments, credits, allocations, receipts
 
 ```sql

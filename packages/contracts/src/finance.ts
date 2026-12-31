@@ -1,4 +1,4 @@
-import { fromPaise, toPaise } from '@cablenet/domain';
+import { fromPaise, SERVICES, toPaise } from '@cablenet/domain';
 import { z } from 'zod';
 import { businessDate, optionalTrimmed, paginationQuery, reason, trimmed, uuid } from './common';
 
@@ -97,6 +97,7 @@ export const listInvoicesQuery = paginationQuery.extend({
   status: z.enum(INVOICE_FILTER_STATUSES).optional(),
   from: businessDate.optional(),
   to: businessDate.optional(),
+  service: z.enum(SERVICES).optional(),
 });
 export type ListInvoicesQuery = z.infer<typeof listInvoicesQuery>;
 
@@ -113,6 +114,8 @@ export const recordPaymentRequest = z
     paymentDate: businessDate,
     mode: z.enum(PAYMENT_MODES),
     reference: z.string().trim().max(100).nullish(),
+    /** What the customer is paying for: that service's bills are settled first. Empty: oldest bill first. */
+    service: z.enum(SERVICES).nullish(),
     notes: optionalTrimmed(1000),
     receivedAt: z.iso.datetime({ offset: true }).optional(),
     recordedOffline: z.boolean().default(false),
@@ -153,6 +156,8 @@ export const debitRequest = z.object({
   amount: positiveMoney,
   description: trimmed(300),
   dueDate: businessDate.optional(),
+  /** e.g. INTERNET for a router or installation charge. */
+  service: z.enum(SERVICES).default('CABLE'),
   reason,
 });
 export type DebitRequest = z.infer<typeof debitRequest>;

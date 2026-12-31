@@ -7,12 +7,15 @@ import { useAuth } from '../lib/auth';
 import { date, inr, label, monthStart, today } from '../lib/format';
 import { AgentSelect, ReasonDialog } from '../components/shared';
 import { ActionDialog } from '../components/ActionDialog';
+import { PaymentSplit } from '../components/internet';
 import { Badge, Button, Card, DataTable, Field, FilterBar, Input, Modal, PageHeader, Pagination, Select, StatusBadge, Tabs, Textarea, useToast } from '../components/ui';
 import { openReceipt, PAYMENT_DELETE_HELP, PAYMENT_DELETE_REASONS, PaymentStatus } from './CustomerDetail';
 
 interface Row {
   id: string;
   amount: string;
+  cableAmount: string | null;
+  internetAmount: string | null;
   paymentDate: string;
   mode: string;
   reference: string | null;
@@ -118,6 +121,7 @@ function AllPayments() {
           { key: 'd', header: 'Date', cell: (r) => date(r.paymentDate) },
           { key: 'c', header: 'Customer', cell: (r) => <Link className="font-medium text-brand-800 hover:underline" to={`/customers/${r.customerId}`}>{r.customerName} <span className="text-xs text-muted">{r.customerCode}</span></Link> },
           { key: 'a', header: 'Amount', align: 'right', cell: (r) => inr(r.amount) },
+          { key: 'for', header: 'Went to', cell: (r) => <PaymentSplit r={r} /> },
           { key: 'm', header: 'Mode', cell: (r) => `${label(r.mode)}${r.reference ? ` · ${r.reference}` : ''}` },
           { key: 'by', header: 'Collected by', cell: (r) => r.collectedByName ?? '—' },
           {

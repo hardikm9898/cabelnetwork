@@ -18,7 +18,7 @@ import {
   type SyncSnapshot,
   type VisitOpPayload,
 } from '@cablenet/contracts';
-import { addDays, businessDateOf, fromPaise, periodLabel, toPaise } from '@cablenet/domain';
+import { addDays, billLabel, businessDateOf, fromPaise, toPaise, type ServiceType } from '@cablenet/domain';
 import { DATABASE, Database } from '../../db/database';
 import type { VisitOutcome } from '../../db/schema';
 import { AppError, conflict, forbidden, notFound, unprocessable } from '../../common/errors';
@@ -32,6 +32,7 @@ import type { ReceiptSnapshot } from '../finance/receipts.service';
 import { AlertsService } from '../finance/alerts.service';
 import { monthBills } from '../finance/month-bills';
 import { PaymentsService } from '../finance/payments.service';
+import { internetRanked } from '../internet/internet-queries';
 
 /** Phone clocks within this many seconds of the server are taken as right. */
 const CLOCK_TOLERANCE_S = 120;
@@ -252,6 +253,7 @@ export class SyncService {
         paymentDate,
         mode: p.mode,
         reference: p.reference?.trim() || null,
+        service: p.service ?? null,
         notes: p.notes ?? null,
         recordedOffline: op.offline,
       },
@@ -456,6 +458,8 @@ export class SyncService {
           oldestDueDate: i.oldestDueDate,
           nextDueDate: i.nextDueDate,
           openInvoices: x?.openInvoices ?? [],
+          internetOutstanding: x?.internetOutstanding ?? '0.00',
+          internet: x?.internet ?? null,
           pendingVerification: x?.pendingVerification ?? '0.00',
           lastPaymentDate: i.lastPaymentDate,
           lastPaymentAmount: i.lastPaymentAmount,
@@ -499,12 +503,12 @@ export class SyncService {
   private async customerExtras(agentId: string, ids: string[], today: string) {
     type Extra = Pick<
       SyncCustomer,
-      'status' | 'temporaryUntil' | 'monthlyRate' | 'upcomingRate' | 'openInvoices' | 'pendingVerification' | 'recentPayments' | 'recentVisits' | 'altMobile' | 'notes' | 'stbNumbers' | 'mqNumbers' | 'bills'
+      'status' | 'temporaryUntil' | 'monthlyRate' | 'upcomingRate' | 'openInvoices' | 'pendingVerification' | 'recentPayments' | 'recentVisits' | 'altMobile' | 'notes' | 'stbNumbers' | 'mqNumbers' | 'bills' | 'internetOutstanding' | 'internet'
     >;
     const out = new Map<string, Extra>();
     if (ids.length === 0) return out;
     const m = (v: unknown) => fromPaise(toPaise(String(v ?? '0')));
-    const [heads, rates, upcoming, invoices, pending, payments, visits, boxes, bills] = await Promise.all([
+    const [heads, rates, upcoming, invoices, pending, payments, visits, boxes, bills, internet] = await Promise.all([
       sql<{ id: string; status: string; temporaryUntil: Date | null; altMobile: string | null; notes: string | null }>`
         SELECT c.id, c.status::text AS status, CASE WHEN a.kind = 'TEMPORARY' THEN upper(a.valid_during) END AS temporary_until,
                c.alt_mobile, c.notes
@@ -522,8 +526,8 @@ export class SyncService {
         FROM customer_subscriptions s JOIN subscription_rates r ON r.subscription_id = s.id AND r.effective_from > ${today}::date
         WHERE s.customer_id = ANY(${ids}::uuid[]) AND s.status <> 'ENDED'
         ORDER BY s.customer_id, r.effective_from`.execute(this.db),
-      sql<{ id: string; customerId: string; kind: string; periodStart: string | null; periodEnd: string | null; dueDate: string; balance: string }>`
-        SELECT i.id, i.customer_id, i.kind::text AS kind, i.period_start, i.period_end, i.due_date, i.total - i.amount_paid AS balance
+      sql<{ id: string; customerId: string; kind: string; service: ServiceType; periodStart: string | null; periodEnd: string | null; dueDate: string; balance: string }>`
+        SELECT i.id, i.customer_id, i.kind::text AS kind, i.service, i.period_start, i.period_end, i.due_date, i.total - i.amount_paid AS balance
         FROM invoices i
         WHERE i.customer_id = ANY(${ids}::uuid[]) AND i.status IN ('UNPAID', 'PARTIALLY_PAID')
         ORDER BY i.due_date, i.created_at`.execute(this.db),
@@ -570,6 +574,9 @@ export class SyncService {
         ORDER BY customer_id, active_from`.execute(this.db),
       // 13 months: this month and the 12 before it.
       monthBills(this.db, ids, `${addDays(`${today.slice(0, 7)}-01`, -366).slice(0, 7)}-01`),
+      sql<{ customerId: string; planName: string; speedMbps: number; durationMonths: number; price: string; startDate: string; endDate: string; autoRenew: boolean; hasLater: boolean }>`
+        SELECT t.customer_id, t.plan_name, t.speed_mbps, t.duration_months, t.price, t.start_date, t.end_date, t.auto_renew, t.has_later
+        FROM (${internetRanked(today)}) t WHERE t.rank = 1 AND t.customer_id = ANY(${ids}::uuid[])`.execute(this.db),
     ]);
     const get = (id: string) => {
       let e = out.get(id);
@@ -588,6 +595,8 @@ export class SyncService {
           stbNumbers: [],
           mqNumbers: [],
           bills: [],
+          internetOutstanding: '0.00',
+          internet: null,
         };
         out.set(id, e);
       }
@@ -609,13 +618,11 @@ export class SyncService {
     for (const r of rates.rows) get(r.customerId).monthlyRate = m(r.monthlyRate);
     for (const r of upcoming.rows) get(r.customerId).upcomingRate = { monthlyRate: m(r.monthlyRate), from: r.effectiveFrom };
     for (const i of invoices.rows) {
-      get(i.customerId).openInvoices.push({
-        id: i.id,
-        label: i.kind === 'OPENING_BALANCE' ? 'Previous balance' : i.periodStart && i.periodEnd ? periodLabel(i.periodStart, i.periodEnd) : 'Adjustment',
-        dueDate: i.dueDate,
-        balance: m(i.balance),
-      });
+      const e = get(i.customerId);
+      e.openInvoices.push({ id: i.id, label: billLabel(i), dueDate: i.dueDate, balance: m(i.balance), service: i.service });
+      if (i.service === 'INTERNET') e.internetOutstanding = fromPaise(toPaise(e.internetOutstanding) + toPaise(m(i.balance)));
     }
+    for (const { customerId, ...t } of internet.rows) get(customerId).internet = { ...t, price: m(t.price) };
     for (const p of pending.rows) get(p.customerId).pendingVerification = m(p.amount);
     for (const p of payments.rows) {
       get(p.customerId).recentPayments.push({

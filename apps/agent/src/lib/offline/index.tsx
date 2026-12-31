@@ -1,5 +1,6 @@
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { AppState as RNAppState, Text, View } from 'react-native';
+import type { ServiceType } from '@cablenet/domain';
 import type { SyncCustomer, SyncPullResponse, SyncPushRequest, SyncPushResponse, VisitOpPayload } from '@cablenet/contracts';
 import { api, newId } from '../api';
 import * as actions from './actions';
@@ -132,7 +133,7 @@ export function useActions(online: boolean) {
   const { store, engine } = ctx;
   return useMemo(
     () => ({
-      recordPayment: async (customer: SyncCustomer, p: { amount: string; mode: 'CASH' | 'UPI' | 'OTHER'; reference: string | null; notes: string | null }) => {
+      recordPayment: async (customer: SyncCustomer, p: { amount: string; mode: 'CASH' | 'UPI' | 'OTHER'; reference: string | null; notes: string | null; service?: ServiceType | null }) => {
         const op = await actions.recordPayment(store, requireActor(), { customer, ...p, offline: !online, now: new Date(), newId });
         if (online) void engine.sync();
         return op;

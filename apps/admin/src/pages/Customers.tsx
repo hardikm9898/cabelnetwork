@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { ApiError, api, apiPage } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { inr, today } from '../lib/format';
+import { date, inr, today } from '../lib/format';
 import { AgentSelect, AreaSelect, MoneyInput, ReasonDialog, SocietySelect } from '../components/shared';
 import { Badge, Button, Card, DataTable, ErrorNote, Field, FilterBar, Input, Modal, PageHeader, Pagination, Select, StatusBadge, Textarea, useDebounced, useToast } from '../components/ui';
 
@@ -26,7 +26,10 @@ export interface CustomerListRow {
   pendingDecision: string | null;
   deletedAt: string | null;
   outstanding: string;
+  /** Part of `outstanding` that is for internet. */
+  internetOutstanding: string;
   advance: string;
+  internet: { planName: string; speedMbps: number; startDate: string; endDate: string } | null;
 }
 
 export const DELETE_REASONS = ['Entered by mistake', 'Duplicate entry', 'Customer left / connection closed', 'Wrong import'];
@@ -65,6 +68,7 @@ export default function CustomersPage() {
     agentId: get('agentId'),
     status: get('status'),
     balance: get('balance'),
+    service: get('service'),
     deleted: get('deleted'),
     sort: get('sort', 'name'),
     page,
@@ -147,6 +151,14 @@ export default function CustomersPage() {
               <option value="SETTLED">Settled</option>
             </Select>
           </div>
+          <div className="w-[calc(50%-0.25rem)] sm:w-44">
+            <Select value={filters.service} onChange={(e) => set('service', e.target.value)} aria-label="Service">
+              <option value="">Cable and internet</option>
+              <option value="CABLE">Has cable</option>
+              <option value="INTERNET">Has internet</option>
+              <option value="BOTH">Has both</option>
+            </Select>
+          </div>
         </FilterBar>
         <ErrorNote error={error} />
         <DataTable
@@ -192,7 +204,22 @@ export default function CustomersPage() {
               header: 'Agent',
               cell: (r) => (r.agentName ? <span>{r.agentName}{r.assignmentKind === 'TEMPORARY' && <Badge tone="info">temp</Badge>}</span> : <span className="text-muted">Unassigned</span>),
             },
-            { key: 'rate', header: 'Monthly', align: 'right', cell: (r) => (r.monthlyRate ? inr(r.monthlyRate) : <span className="text-muted">not billed</span>) },
+            { key: 'rate', header: 'Cable monthly', align: 'right', cell: (r) => (r.monthlyRate ? inr(r.monthlyRate) : <span className="text-muted">not billed</span>) },
+            {
+              key: 'net',
+              header: 'Internet',
+              cell: (r) =>
+                r.internet ? (
+                  <span className="whitespace-nowrap">
+                    {r.internet.speedMbps} Mbps
+                    <span className={r.internet.endDate < today() ? 'block text-xs text-danger' : 'block text-xs text-muted'}>
+                      {r.internet.endDate < today() ? 'ended' : r.internet.startDate > today() ? 'from' : 'till'} {date(r.internet.startDate > today() ? r.internet.startDate : r.internet.endDate)}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="text-muted">—</span>
+                ),
+            },
             { key: 'status', header: 'Status', cell: (r) => (r.deletedAt ? <Badge tone="bad">deleted</Badge> : <StatusBadge status={r.status} />) },
             {
               key: 'balance',
@@ -201,7 +228,10 @@ export default function CustomersPage() {
               align: 'right',
               cell: (r) =>
                 r.outstanding !== '0.00' ? (
-                  <span className="text-danger">{inr(r.outstanding)} due</span>
+                  <span className="text-danger">
+                    {inr(r.outstanding)} due
+                    {r.internetOutstanding !== '0.00' && <span className="block text-xs whitespace-nowrap text-muted">internet {inr(r.internetOutstanding)}</span>}
+                  </span>
                 ) : r.advance !== '0.00' ? (
                   <span className="text-success">{inr(r.advance)} adv.</span>
                 ) : (
@@ -391,7 +421,7 @@ export function CustomerFormModal({ open, onClose, onSaved }: { open: boolean; o
         <fieldset className="rounded-lg border border-line p-3 sm:col-span-2">
           <legend className="px-1 text-sm font-medium">
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={f.startBilling} onChange={(e) => up('startBilling', e.target.checked)} /> Start billing now
+              <input type="checkbox" checked={f.startBilling} onChange={(e) => up('startBilling', e.target.checked)} /> Start cable billing now
             </label>
           </legend>
           {f.startBilling && (
