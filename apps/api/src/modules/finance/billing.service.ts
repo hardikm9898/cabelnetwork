@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql } from 'kysely';
 import type { ListInvoicesQuery, ManualInvoiceRequest, RebillRequest } from '@cablenet/contracts';
 import {
+  addDays,
   addMonths,
   BillingPeriod,
   businessDateOf,
@@ -133,15 +134,18 @@ export class BillingService {
     return result;
   }
 
-  /** Bills one subscription up to `asOf`, one period per transaction. */
-  async billSubscription(subscriptionId: string, asOf: string, runId: string | null, actorId: string | null) {
+  /**
+   * Bills one subscription up to `asOf`, one period per transaction. Customers billed by hand are
+   * left alone unless `includeManual` (a person asked for these bills: re-bill).
+   */
+  async billSubscription(subscriptionId: string, asOf: string, runId: string | null, actorId: string | null, includeManual = false) {
     let created = 0;
     let skipped = 0;
     for (let guard = 0; guard < 240; guard++) {
       const outcome = await this.db.transaction().execute(async (trx) => {
         await this.subscriptions.lock(trx, subscriptionId);
         const { sub, terms, rates, suspensions } = await this.subscriptions.planInputs(trx, subscriptionId);
-        if (sub.billingMode !== 'AUTO') return 'DONE' as const;
+        if (sub.billingMode !== 'AUTO' && !includeManual) return 'DONE' as const;
         const [next] = duePeriods(terms, rates, suspensions, asOf, 1);
         if (!next) return 'DONE' as const;
 
@@ -266,6 +270,19 @@ export class BillingService {
         .where('periodStart', '>=', from)
         .orderBy('periodStart')
         .execute();
+      // A longer bill that started earlier still covers this month: billing it again would charge it twice.
+      const covering = await trx
+        .selectFrom('invoices')
+        .select(['invoiceNumber', 'periodStart', 'periodEnd'])
+        .where('subscriptionId', '=', subscriptionId)
+        .where('kind', '=', 'SUBSCRIPTION')
+        .where('status', '!=', 'CANCELLED')
+        .where('periodStart', '<', from)
+        .where('periodEnd', '>=', from)
+        .executeTakeFirst();
+      if (covering) {
+        throw conflict('PERIOD_ALREADY_BILLED', `${covering.invoiceNumber} covers ${covering.periodStart} to ${covering.periodEnd}; re-bill from ${covering.periodStart} instead`);
+      }
       const why = `Re-billed at ₹${fromPaise(toPaise(input.monthlyRate))}/month from ${from}: ${input.reason}`;
       for (const inv of bills) {
         await assertWithinApprovalLimit(trx, this.settings, actor, inv.customerId, inv.total);
@@ -285,7 +302,7 @@ export class BillingService {
       await trx.insertInto('subscriptionRates').values({ subscriptionId, monthlyRate: input.monthlyRate, effectiveFrom: from, reason: input.reason, createdBy: actor.id }).execute();
       await trx
         .updateTable('customerSubscriptions')
-        .set({ startDate: start, nextPeriodStart: from < sub.nextPeriodStart ? from : sub.nextPeriodStart, updatedBy: actor.id })
+        .set({ startDate: start, nextPeriodStart: sub.billingMode === 'MANUAL' || from < sub.nextPeriodStart ? from : sub.nextPeriodStart, updatedBy: actor.id })
         .where('id', '=', subscriptionId)
         .execute();
       await this.alerts.resolveOpen(trx, 'NO_RATE_FOR_PERIOD', subscriptionId, 'Rate added', actor.id);
@@ -332,7 +349,7 @@ export class BillingService {
 
   /** Bills every month due up to today, then applies money already paid (oldest bill first). */
   private async billNow(subscriptionId: string, customerId: string, actor: AuthUser) {
-    const billed = await this.billSubscription(subscriptionId, businessDateOf(new Date()), null, actor.id);
+    const billed = await this.billSubscription(subscriptionId, businessDateOf(new Date()), null, actor.id, true);
     await this.db.transaction().execute(async (trx) => {
       await this.ledger.lockCustomer(trx, customerId);
       await this.ledger.allocate(trx, customerId, actor.id);
@@ -394,6 +411,11 @@ export class BillingService {
         actor.id,
         input.description,
       );
+      // Keep "next bill" after the last bill, so a new rate starts with the next bill made.
+      const after = addDays(period.end, 1);
+      if (after > sub.nextPeriodStart) {
+        await trx.updateTable('customerSubscriptions').set({ nextPeriodStart: firstPeriodStart(after, sub.billingAnchorDay) }).where('id', '=', sub.id).execute();
+      }
       await this.audit.record(trx, { action: 'invoice.manual_created', entityType: 'invoice', entityId: id, after: { ...period, months: input.months } });
       return this.detail(trx, id);
     });
@@ -423,6 +445,7 @@ export class BillingService {
         .where('id', '=', invoiceId)
         .execute();
       await this.ledger.allocate(trx, inv.customerId, actor.id);
+      if (inv.kind === 'SUBSCRIPTION' && inv.subscriptionId && inv.periodStart) await this.reopenManualPeriod(trx, inv.subscriptionId, inv.periodStart);
       await this.audit.record(trx, {
         action: 'invoice.cancelled',
         entityType: 'invoice',
@@ -433,6 +456,30 @@ export class BillingService {
       });
       return this.detail(trx, invoiceId);
     });
+  }
+
+  /** Billed by hand: once its latest bill is cancelled, that month is the next one to bill again. */
+  private async reopenManualPeriod(trx: Database, subscriptionId: string, periodStart: string): Promise<void> {
+    await trx
+      .updateTable('customerSubscriptions as s')
+      .set({ nextPeriodStart: periodStart })
+      .where('s.id', '=', subscriptionId)
+      .where('s.billingMode', '=', 'MANUAL')
+      .where('s.nextPeriodStart', '>', periodStart)
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('invoices as i')
+              .select('i.id')
+              .whereRef('i.subscriptionId', '=', 's.id')
+              .where('i.kind', '=', 'SUBSCRIPTION')
+              .where('i.status', '!=', 'CANCELLED')
+              .where('i.periodEnd', '>=', periodStart),
+          ),
+        ),
+      )
+      .execute();
   }
 
   // ---------------------------------------------------------------------------

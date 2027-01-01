@@ -249,6 +249,20 @@ export class SubscriptionsService {
         patch.billingAnchorDay = input.billingAnchorDay;
         patch.nextPeriodStart = next;
       }
+      if (input.billingMode === 'AUTO' && sub.billingMode === 'MANUAL') {
+        patch.nextPeriodStart = await this.firstAutomaticPeriod(
+          trx,
+          {
+            id: subscriptionId,
+            startDate: sub.startDate,
+            anchorDay: input.billingAnchorDay ?? sub.billingAnchorDay,
+            months: input.billingIntervalMonths ?? sub.billingIntervalMonths,
+            cursor: (patch.nextPeriodStart as string | undefined) ?? sub.nextPeriodStart,
+          },
+          input.autoFrom ?? 'NEXT',
+        );
+        unbilledGap = null;
+      }
       if (Object.keys(patch).length === 0) return this.describe(trx, subscriptionId);
       await trx.updateTable('customerSubscriptions').set({ ...patch, updatedBy: actor.id }).where('id', '=', subscriptionId).execute();
       await this.audit.record(trx, {
@@ -262,6 +276,34 @@ export class SubscriptionsService {
       // A changed anchor can leave days that no period covers; report them so the admin can bill them manually.
       return { ...(await this.describe(trx, subscriptionId)), unbilledGap };
     });
+  }
+
+  /**
+   * Where automatic billing starts when a manual customer is switched to automatic: the running
+   * period or the next one, never a period that already has a bill. Older months the office did
+   * not bill stay unbilled (they can be billed with "Re-bill from a month").
+   */
+  private async firstAutomaticPeriod(
+    trx: Database,
+    s: { id: string; startDate: string; anchorDay: number; months: number; cursor: string },
+    from: 'CURRENT' | 'NEXT',
+  ): Promise<string> {
+    const today = businessDateOf(new Date());
+    const first = firstPeriodStart(s.startDate, s.anchorDay);
+    let start = s.cursor < first ? first : s.cursor;
+    while (start > today && addMonths(start, -s.months) >= first) start = addMonths(start, -s.months);
+    while (addMonths(start, s.months) <= today) start = addMonths(start, s.months);
+    if (from === 'NEXT' && start <= today) start = addMonths(start, s.months);
+    const last = await trx
+      .selectFrom('invoices')
+      .select((eb) => eb.fn.max('periodEnd').as('end'))
+      .where('subscriptionId', '=', s.id)
+      .where('kind', '=', 'SUBSCRIPTION')
+      .where('status', '!=', 'CANCELLED')
+      .executeTakeFirst();
+    // Month by month: a manual bill may cover fewer months than the billing interval.
+    while (last?.end && start <= last.end) start = addMonths(start, 1);
+    return start;
   }
 
   async suspend(subscriptionId: string, input: SuspendRequest, actor: AuthUser) {

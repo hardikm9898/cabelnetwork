@@ -61,6 +61,12 @@ Phones and the office site reach only `https://<SITE_ADDRESS>`. Ports 80 and 443
    $C exec -T api node apps/api/dist/src/cli.js bill-from 2026-01-01            # report only
    $C exec -T api node apps/api/dist/src/cli.js bill-from 2026-01-01 --commit   # apply
    ```
+   **Bill everyone by hand** (owner's decision 2027-01-01). Switches every customer to manual cable bills and cancels the cable bills already made for that month; money paid on them is kept (other open bills or advance). Internet is not touched. Back up first. Run it once: running it again also switches back the customers set to automatic since then:
+
+   ```bash
+   $C exec -T api node apps/api/dist/src/cli.js manual-billing 2027-01            # report only
+   $C exec -T api node apps/api/dist/src/cli.js manual-billing 2027-01 --commit   # apply
+   ```
 7. **Agent phones:**
    - Install the release build (`eas build --profile production`). `apps/agent/eas.json` must contain the real `https://` address; release builds refuse plain `http`.
    - Each agent signs in, replaces the temporary password and sets a PIN.

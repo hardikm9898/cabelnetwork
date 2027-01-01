@@ -129,6 +129,8 @@ A customer who *prefers* to pay 4 months at once while billed monthly simply acc
 
 The Excel data is consistent with **monthly, in-advance billing**: November payments were collected 1–2 November and settle the November fee.
 
+**Manual customers (owner's decision 2027-01-01).** The scheduler and "Run billing" never bill a `MANUAL` customer; the office presses "Make bill" on the customer's page (month + number of months, no overlap with an existing bill). "Re-bill from a month" is an explicit request, so it also bills manual customers up to today. Switching back to `AUTO` starts at the next period, or at the running one if chosen (`autoFrom`), never at a period that already has a bill; older unbilled months stay unbilled. Cancelling a manual customer's latest bill makes that month the next one to bill.
+
 ### 4.3 Period generation
 
 ```

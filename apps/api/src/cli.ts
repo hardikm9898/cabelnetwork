@@ -19,6 +19,10 @@
  *                                              start billing every customer from that month at their own
  *                                              monthly charge (only customers not billed yet), then bill
  *                                              every month up to today. Without --commit it only reports.
+ *   manual-billing <YYYY-MM> [--by <mobile>] [--commit]
+ *                                              bill every customer by hand from now on and cancel the cable
+ *                                              bills already made for that month (internet is not touched).
+ *                                              Without --commit it only reports.
  */
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
@@ -35,6 +39,7 @@ import { loadConfig } from './config/env';
 import { hashPassword } from './modules/auth/passwords';
 import { BackdateService } from './modules/finance/backdate.service';
 import { JobsService } from './modules/finance/jobs.service';
+import { ManualBillingService } from './modules/finance/manual-billing.service';
 import { ReconciliationService } from './modules/finance/reconciliation.service';
 import { ImportsService } from './modules/imports/imports.service';
 import { requestContext } from './common/request-context';
@@ -249,8 +254,49 @@ async function main(): Promise<void> {
       }
       return;
     }
+    case 'manual-billing': {
+      const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: { by: { type: 'string' }, commit: { type: 'boolean', default: false } } });
+      const month = positionals[0];
+      if (!month || !/^\d{4}-\d{2}$/.test(month)) throw new Error('Usage: manual-billing <YYYY-MM> [--by <mobile>] [--commit]');
+      const cfg = { ...loadConfig(), JOBS_ENABLED: false, LOG_LEVEL: 'warn' as const };
+      const ctx = await NestFactory.createApplicationContext(AppModule.forRoot(cfg), { logger: ['error', 'warn'] });
+      try {
+        const db = ctx.get<Database>(DATABASE);
+        const by = values.by ? normalizeIndianMobile(values.by) : null;
+        if (values.by && !by?.valid) throw new Error('--by must be a 10-digit mobile number');
+        let q = db.selectFrom('users').select(['id', 'fullName', 'role']).where('role', '=', 'SUPER_ADMIN').where('status', '=', 'ACTIVE').where('deletedAt', 'is', null);
+        if (by) q = q.where('mobile', '=', by.normalized);
+        const admin = await q.orderBy('createdAt').executeTakeFirst();
+        if (!admin) throw new Error('No active super admin');
+        const actor: AuthUser = { id: admin.id, role: admin.role, fullName: admin.fullName, sessionId: randomUUID(), deviceId: null, mustChangePassword: false };
+        const svc = ctx.get(ManualBillingService);
+        const rupees = (v: string) => `Rs ${Number(v).toLocaleString('en-IN')}`;
+        const plan = await svc.plan(`${month}-01`);
+        console.log(`\nCustomers to switch from automatic to manual: ${plan.toManual}`);
+        console.log(`Cable bills of ${month} to cancel: ${plan.bills.length}, total ${rupees(plan.total)}`);
+        const paid = plan.bills.filter((b) => Number(b.paid) > 0);
+        if (paid.length) {
+          console.log(`\n  Money already paid on ${paid.length} of them (${rupees(plan.paid)}): kept, goes to the customer's other open bills or becomes advance:`);
+          for (const b of paid) console.log(`    ${b.customerCode} ${b.name}: ${b.invoiceNumber} ${rupees(b.total)}, paid ${rupees(b.paid)}`);
+        }
+        if (!values.commit) {
+          console.log('\nDry run: nothing changed. Run again with --commit to apply.');
+          return;
+        }
+        const res = await requestContext.run({ requestId: randomUUID(), ip: null, userAgent: 'cli manual-billing', user: actor }, () => svc.apply(`${month}-01`, actor));
+        console.log(`\nDone: ${res.switched} customers switched to manual; ${res.cancelled} bills of ${month} cancelled.`);
+        if (res.errors.length) {
+          console.log(`ERRORS: ${res.errors.length}`);
+          for (const e of res.errors) console.log(`  ${e.invoiceNumber}: ${e.message}`);
+          process.exitCode = 1;
+        }
+      } finally {
+        await ctx.close();
+      }
+      return;
+    }
     default:
-      throw new Error(`Unknown command "${command ?? ''}". Commands: migrate, create-super-admin, reset-password, run-jobs, verify-db, import-customers, bill-from`);
+      throw new Error(`Unknown command "${command ?? ''}". Commands: migrate, create-super-admin, reset-password, run-jobs, verify-db, import-customers, bill-from, manual-billing`);
   }
 }
 

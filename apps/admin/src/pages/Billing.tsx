@@ -48,7 +48,7 @@ export default function BillingPage() {
     <div className="space-y-4">
       <PageHeader
         title="Bills & billing"
-        subtitle="Bills are raised automatically every few minutes. Run billing manually only to bill ahead or after fixing a rate."
+        subtitle="Customers set to automatic are billed by themselves every few minutes. Customers set to manual are billed only from their own page with “Make bill”."
         actions={
           can('billing:manage') && (
             <Button onClick={() => setRun(true)}>
@@ -72,7 +72,7 @@ export default function BillingPage() {
       >
         {() => (
           <>
-            <p className="text-sm text-muted">Raises every bill due up to this date. Running it again never creates duplicates. You can bill up to 31 days ahead.</p>
+            <p className="text-sm text-muted">Raises every bill due up to this date for customers set to automatic; manual customers are left out. Running it again never creates duplicates. You can bill up to 31 days ahead.</p>
             <Field label="Bill up to">{(id) => <Input id={id} type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />}</Field>
           </>
         )}

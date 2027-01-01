@@ -1,7 +1,7 @@
 import { ReactNode, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, FileDown, MoreHorizontal, Phone, ReceiptIndianRupee, Trash2 } from 'lucide-react';
+import { CalendarPlus, FileDown, FilePlus2, MoreHorizontal, Phone, ReceiptIndianRupee, Trash2 } from 'lucide-react';
 import { api, apiPage, download } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { date, dateTime, inr, label, today } from '../lib/format';
@@ -105,6 +105,8 @@ type Dialog =
   | 'rate'
   | 'rebill'
   | 'terms'
+  | 'mode'
+  | 'bill'
   | 'suspend'
   | 'resume'
   | 'end';
@@ -246,6 +248,18 @@ export default function CustomerDetailPage() {
               Edit
             </Button>
           )}
+          {live && can('billing:manage') && (
+            <>
+              {s.billingMode === 'MANUAL' && (
+                <Button variant="secondary" onClick={() => setDialog('bill')}>
+                  <FilePlus2 className="size-4" aria-hidden /> Make bill
+                </Button>
+              )}
+              <Button variant="secondary" onClick={() => setDialog('mode')} title="Change how this customer's cable bill is made">
+                Cable bill: <strong className={s.billingMode === 'AUTO' ? 'text-success' : 'text-warning'}>{s.billingMode === 'AUTO' ? 'Automatic' : 'Manual'}</strong>
+              </Button>
+            </>
+          )}
           <div className="relative">
             <Button variant="secondary" onClick={() => setMenu((m) => !m)} aria-expanded={menu} aria-label="More actions">
               <MoreHorizontal className="size-4" />
@@ -356,8 +370,8 @@ export default function CustomerDetailPage() {
                     ['Monthly rate', s.monthlyRate ? `${inr(s.monthlyRate)}${s.monthlyRateFrom ? ` from ${date(s.monthlyRateFrom)}` : ''}` : '—'],
                     ['Billed', `${s.billingIntervalMonths === 1 ? 'Monthly' : `Every ${s.billingIntervalMonths} months`} (${inr(s.cycleAmount)}), ${s.billingTiming === 'ADVANCE' ? 'in advance' : 'in arrears'}`],
                     ['Billing day', `${s.billingAnchorDay} of the month · due after ${s.dueDays} days`],
-                    ['Mode', s.billingMode === 'AUTO' ? 'Automatic' : 'Manual (office raises bills)'],
-                    ['Next bill', s.nextBilling ? `${inr(s.nextBilling.amount)} on ${date(s.nextBilling.billingDate)}` : s.status === 'ENDED' ? `Ended ${date(s.endDate)}` : '—'],
+                    ['Mode', s.billingMode === 'AUTO' ? 'Automatic' : 'Manual (no bill is made by itself)'],
+                    ['Next bill', live && s.billingMode === 'MANUAL' ? 'When you press “Make bill”' : s.nextBilling ? `${inr(s.nextBilling.amount)} on ${date(s.nextBilling.billingDate)}` : s.status === 'ENDED' ? `Ended ${date(s.endDate)}` : '—'],
                   ]}
                 />
                 {live && can('billing:manage') && (
@@ -1272,6 +1286,20 @@ function AgentDialog({ open, onClose, customerId, onSaved }: { open: boolean; on
   );
 }
 
+/** Manual → automatic: does the running month get a bill too? */
+function AutoFromField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <Field label="First automatic bill" hint="“This month” is billed within a few minutes, unless it already has a bill">
+      {(id) => (
+        <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+          <option value="NEXT">From next month</option>
+          <option value="CURRENT">From this month</option>
+        </Select>
+      )}
+    </Field>
+  );
+}
+
 function SubscriptionDialogs({ which, onClose, customerId, sub, onSaved }: { which: Dialog; onClose: () => void; customerId: string; sub: Subscription | null; onSaved: (msg: string) => unknown }) {
   const [f, setF] = useState<Record<string, string>>({});
   const set = (k: string, v: string) => setF((s) => ({ ...s, [k]: v }));
@@ -1280,6 +1308,7 @@ function SubscriptionDialogs({ which, onClose, customerId, sub, onSaved }: { whi
     setF({});
     onClose();
   };
+  const turnsAuto = sub?.billingMode === 'MANUAL' && v('mode', sub.billingMode) === 'AUTO';
   return (
     <>
       <ActionDialog
@@ -1386,6 +1415,60 @@ function SubscriptionDialogs({ which, onClose, customerId, sub, onSaved }: { whi
             )}
           </ActionDialog>
           <ActionDialog
+            open={which === 'mode'}
+            onClose={closeAll}
+            title={sub.billingMode === 'AUTO' ? 'Make bills manually' : 'Make bills automatically'}
+            submitLabel={sub.billingMode === 'AUTO' ? 'Change to manual' : 'Change to automatic'}
+            onSubmit={async () => {
+              const mode = sub.billingMode === 'AUTO' ? 'MANUAL' : 'AUTO';
+              await api('PATCH', `/subscriptions/${sub.id}`, {
+                body: { billingMode: mode, ...(mode === 'AUTO' ? { autoFrom: v('autoFrom', 'NEXT') } : {}), reason: mode === 'AUTO' ? 'Changed to automatic bills' : 'Changed to manual bills' },
+              });
+              setF({});
+              await onSaved(mode === 'AUTO' ? 'Cable bills are now made automatically' : 'Cable bills are now made manually');
+            }}
+          >
+            {() =>
+              sub.billingMode === 'AUTO' ? (
+                <p className="text-sm text-muted">No cable bill is made by itself any more. Use “Make bill” when you want one. Bills already made stay. Internet is not changed.</p>
+              ) : (
+                <>
+                  <p className="text-sm text-muted">The cable bill is made by itself on the billing day. A month that already has a bill is not billed again. Older months without a bill stay without one.</p>
+                  <AutoFromField value={v('autoFrom', 'NEXT')} onChange={(x) => set('autoFrom', x)} />
+                </>
+              )
+            }
+          </ActionDialog>
+          <ActionDialog
+            open={which === 'bill'}
+            onClose={closeAll}
+            title="Make bill"
+            submitLabel="Make bill"
+            disabled={!/^\d{4}-\d{2}$/.test(v('billMonth', today().slice(0, 7)))}
+            onSubmit={async (key) => {
+              const inv = await api<{ invoiceNumber: string; total: string }>('POST', `/customers/${customerId}/invoices`, {
+                body: { periodStart: `${v('billMonth', today().slice(0, 7))}-${String(sub.billingAnchorDay).padStart(2, '0')}`, months: Number(v('billMonths', String(sub.billingIntervalMonths))) },
+                idempotencyKey: key,
+              });
+              setF({});
+              await onSaved(`Bill ${inv.invoiceNumber} of ${inr(inv.total)} made`);
+            }}
+          >
+            {(err) => (
+              <>
+                <p className="text-sm text-muted">The amount is the monthly rate{sub.monthlyRate ? ` (${inr(sub.monthlyRate)})` : ''} × the number of months. To charge another amount, use “Change rate” first.</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="From month" required error={err.periodStart}>
+                    {(id) => <Input id={id} type="month" value={v('billMonth', today().slice(0, 7))} onChange={(e) => set('billMonth', e.target.value)} />}
+                  </Field>
+                  <Field label="Number of months" error={err.months}>
+                    {(id) => <Input id={id} type="number" min={1} max={24} value={v('billMonths', String(sub.billingIntervalMonths))} onChange={(e) => set('billMonths', e.target.value)} />}
+                  </Field>
+                </div>
+              </>
+            )}
+          </ActionDialog>
+          <ActionDialog
             open={which === 'terms'}
             onClose={closeAll}
             title="Billing terms"
@@ -1397,6 +1480,7 @@ function SubscriptionDialogs({ which, onClose, customerId, sub, onSaved }: { whi
                   billingAnchorDay: Number(v('anchor', String(sub.billingAnchorDay))),
                   billingTiming: v('timing', sub.billingTiming),
                   billingMode: v('mode', sub.billingMode),
+                  ...(turnsAuto ? { autoFrom: v('autoFrom', 'NEXT') } : {}),
                   dueDays: Number(v('dueDays', String(sub.dueDays))),
                   reason: v('reason'),
                 },
@@ -1431,6 +1515,7 @@ function SubscriptionDialogs({ which, onClose, customerId, sub, onSaved }: { whi
                     </Select>
                   )}
                 </Field>
+                {turnsAuto && <AutoFromField value={v('autoFrom', 'NEXT')} onChange={(x) => set('autoFrom', x)} />}
                 <Field label="Due after (days)">{(id) => <Input id={id} type="number" min={0} max={90} value={v('dueDays', String(sub.dueDays))} onChange={(e) => set('dueDays', e.target.value)} />}</Field>
                 <div className="sm:col-span-2">
                   <Field label="Reason" required>{(id) => <Textarea id={id} value={v('reason')} onChange={(e) => set('reason', e.target.value)} />}</Field>

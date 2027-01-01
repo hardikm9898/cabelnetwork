@@ -69,7 +69,7 @@ export class CollectionsService {
              coalesce(b.outstanding, 0) AS outstanding, coalesce(b.advance, 0) AS advance,
              oi.oldest_due, oi.due_today,
              CASE WHEN oi.oldest_due IS NOT NULL THEN oi.oldest_due
-                  WHEN sub.next_period_start IS NOT NULL THEN sub.next_period_start + sub.due_days END AS next_due_date,
+                  WHEN sub.billing_mode = 'AUTO' THEN sub.next_period_start + sub.due_days END AS next_due_date,
              lp.payment_date AS last_payment_date, lp.amount AS last_payment_amount,
              coalesce(pt.paid_today, 0) AS paid_today, coalesce(pt.pending_today, 0) AS pending_today,
              lv.visited_at AS last_visit_at, lv.outcome::text AS last_visit_outcome,

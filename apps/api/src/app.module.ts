@@ -41,6 +41,7 @@ import { ReceiptsService } from './modules/finance/receipts.service';
 import { ReconciliationService } from './modules/finance/reconciliation.service';
 import { SubscriptionsService } from './modules/finance/subscriptions.service';
 import { BackdateService } from './modules/finance/backdate.service';
+import { ManualBillingService } from './modules/finance/manual-billing.service';
 import { FieldOpsController } from './modules/fieldops/fieldops.controller';
 import { FieldOpsService } from './modules/fieldops/fieldops.service';
 import { DashboardService } from './modules/reports/dashboard.service';
@@ -132,6 +133,7 @@ export class AppModule {
         ReceiptsService,
         SubscriptionsService,
         BackdateService,
+        ManualBillingService,
         BillingService,
         PaymentsService,
         CreditsService,

@@ -324,6 +324,26 @@ test.describe.serial('admin web', () => {
     await expect(page.locator('tbody').getByText('₹275.00').first()).toBeVisible();
   });
 
+  test('manual bills: switch a customer to manual, make a bill by hand, switch back to automatic', async ({ page }) => {
+    await signIn(page);
+    await expect(page.getByTestId('kpis')).toBeVisible();
+    const id = await sqlValue(`SELECT id::text AS v FROM customers WHERE name = 'Demo Customer 7'`);
+    await page.goto(`/customers/${id}`);
+    await expect(page.getByRole('button', { name: 'Make bill' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Cable bill: Automatic' }).click();
+    await page.getByRole('button', { name: 'Change to manual' }).click();
+    await expect(page.getByRole('button', { name: 'Cable bill: Manual' })).toBeVisible();
+    await page.getByRole('button', { name: 'Make bill' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Make bill' });
+    await dialog.getByLabel('From month').fill(monthStart(1).slice(0, 7));
+    await dialog.getByRole('button', { name: 'Make bill' }).click();
+    await expect(page.getByText(/Bill INV.* made/).first()).toBeVisible();
+    await page.screenshot({ path: 'test-results/manual-billing.png' });
+    await page.getByRole('button', { name: 'Cable bill: Manual' }).click();
+    await page.getByRole('button', { name: 'Change to automatic' }).click();
+    await expect(page.getByRole('button', { name: 'Cable bill: Automatic' })).toBeVisible();
+  });
+
   test('internet: add a plan, sell it at a special price, collect for internet, change, renew and delete; the dashboard shows both', async ({ page }) => {
     await signIn(page);
     await nav(page, 'Internet');

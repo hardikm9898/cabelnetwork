@@ -19,6 +19,8 @@ export const nonNegativeMoney = money.refine((v) => toPaise(v) >= 0n, 'Amount ca
 export const signedMoney = money.refine((v) => toPaise(v) !== 0n, 'Amount cannot be zero');
 
 export const BILLING_MODES = ['AUTO', 'MANUAL'] as const;
+/** Manual → automatic: the first automatic bill is for the running period, or for the one after it. */
+export const AUTO_FROM = ['CURRENT', 'NEXT'] as const;
 export const BILLING_TIMINGS = ['ADVANCE', 'ARREARS'] as const;
 export const PAYMENT_MODES = ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'OTHER'] as const;
 export type PaymentMode = (typeof PAYMENT_MODES)[number];
@@ -65,6 +67,8 @@ export const updateSubscriptionTermsRequest = z
     billingAnchorDay: z.number().int().min(1).max(28),
     billingTiming: z.enum(BILLING_TIMINGS),
     billingMode: z.enum(BILLING_MODES),
+    /** Only used when billingMode changes from MANUAL to AUTO (default NEXT: nothing is billed at once). */
+    autoFrom: z.enum(AUTO_FROM),
     dueDays: z.number().int().min(0).max(90),
     notes: optionalTrimmed(1000),
   })
