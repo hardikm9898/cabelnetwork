@@ -20,6 +20,7 @@ export const PERMISSIONS = [
   'customers:read:assigned',
   'customers:manage',
   'customers:create', // add a customer (agents: assigned to themselves)
+  'customers:deactivate', // stop a customer's service and billing (agents: their own customers)
   'customers:edit', // change a customer's details (agents: their own customers, not the society)
   'assignments:read',
   'assignments:manage',
@@ -33,6 +34,7 @@ export const PERMISSIONS = [
   'billing:manage', // subscriptions, rates, suspensions, manual invoices, billing runs, invoice cancellation
   'billing:rate', // set a customer's monthly charge from the next bill (agents: their own customers)
   'billing:rebill', // re-bill from a past month: cancel the bills from then on and bill again (agents: their own customers, within the admin limit)
+  'billing:manual', // switch a customer's cable bill automatic/manual and make a bill by hand (agents: their own customers)
   'internet:sell', // sell an internet plan to a customer or change it (agents: their own customers, reductions within the admin limit)
   'payments:record', // record a payment for a customer the caller may access
   'payments:read:all',
@@ -65,6 +67,7 @@ const ADMIN_PERMISSIONS: readonly Permission[] = [
   'customers:manage',
   'customers:create',
   'customers:edit',
+  'customers:deactivate',
   'assignments:read',
   'assignments:manage',
   'settings:read',
@@ -74,6 +77,7 @@ const ADMIN_PERMISSIONS: readonly Permission[] = [
   'billing:manage',
   'billing:rate',
   'billing:rebill',
+  'billing:manual',
   'internet:sell',
   'payments:record',
   'payments:read:all',
@@ -92,9 +96,11 @@ const ADMIN_PERMISSIONS: readonly Permission[] = [
 const AGENT_PERMISSIONS: readonly Permission[] = [
   'customers:read:assigned',
   'customers:edit',
+  'customers:deactivate',
   'customers:create',
   'billing:rate',
   'billing:rebill',
+  'billing:manual',
   'internet:sell',
   'areas:read',
   'areas:create',

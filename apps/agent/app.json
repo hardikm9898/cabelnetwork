@@ -2,7 +2,7 @@
   "expo": {
     "name": "NB Group",
     "slug": "cablenet-agent",
-    "version": "0.3.1",
+    "version": "0.5.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "cablecollect",
@@ -16,7 +16,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "versionCode": 4
+      "versionCode": 6
     },
     "web": {
       "output": "single",

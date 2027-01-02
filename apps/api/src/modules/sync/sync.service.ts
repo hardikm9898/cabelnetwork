@@ -453,6 +453,7 @@ export class SyncService {
           temporaryUntil: x?.temporaryUntil ?? null,
           monthlyRate: x?.monthlyRate ?? null,
           upcomingRate: x?.upcomingRate ?? null,
+          billing: x?.billing ?? null,
           outstanding: i.outstanding,
           advance: i.advance,
           oldestDueDate: i.oldestDueDate,
@@ -503,18 +504,19 @@ export class SyncService {
   private async customerExtras(agentId: string, ids: string[], today: string) {
     type Extra = Pick<
       SyncCustomer,
-      'status' | 'temporaryUntil' | 'monthlyRate' | 'upcomingRate' | 'openInvoices' | 'pendingVerification' | 'recentPayments' | 'recentVisits' | 'altMobile' | 'notes' | 'stbNumbers' | 'mqNumbers' | 'bills' | 'internetOutstanding' | 'internet'
+      'status' | 'temporaryUntil' | 'monthlyRate' | 'upcomingRate' | 'openInvoices' | 'pendingVerification' | 'recentPayments' | 'recentVisits' | 'altMobile' | 'notes' | 'stbNumbers' | 'mqNumbers' | 'bills' | 'internetOutstanding' | 'internet' | 'billing'
     >;
     const out = new Map<string, Extra>();
     if (ids.length === 0) return out;
     const m = (v: unknown) => fromPaise(toPaise(String(v ?? '0')));
     const [heads, rates, upcoming, invoices, pending, payments, visits, boxes, bills, internet] = await Promise.all([
-      sql<{ id: string; status: string; temporaryUntil: Date | null; altMobile: string | null; notes: string | null }>`
+      sql<{ id: string; status: string; temporaryUntil: Date | null; altMobile: string | null; notes: string | null; billingMode: 'AUTO' | 'MANUAL' | null; billingAnchorDay: number; billingIntervalMonths: number }>`
         SELECT c.id, c.status::text AS status, CASE WHEN a.kind = 'TEMPORARY' THEN upper(a.valid_during) END AS temporary_until,
-               c.alt_mobile, c.notes
+               c.alt_mobile, c.notes, s.billing_mode, s.billing_anchor_day, s.billing_interval_months
         FROM customer_current_agent ca
         JOIN customers c ON c.id = ca.customer_id
         JOIN customer_agent_assignments a ON a.id = ca.assignment_id
+        LEFT JOIN customer_subscriptions s ON s.customer_id = c.id AND s.status <> 'ENDED'
         WHERE ca.agent_id = ${agentId}::uuid`.execute(this.db),
       sql<{ customerId: string; monthlyRate: string }>`
         SELECT DISTINCT ON (s.customer_id) s.customer_id, r.monthly_rate
@@ -597,6 +599,7 @@ export class SyncService {
           bills: [],
           internetOutstanding: '0.00',
           internet: null,
+          billing: null,
         };
         out.set(id, e);
       }
@@ -608,6 +611,7 @@ export class SyncService {
       e.temporaryUntil = h.temporaryUntil ? new Date(h.temporaryUntil).toISOString() : null;
       e.altMobile = h.altMobile;
       e.notes = h.notes;
+      e.billing = h.billingMode ? { mode: h.billingMode, anchorDay: Number(h.billingAnchorDay), intervalMonths: Number(h.billingIntervalMonths) } : null;
     }
     for (const b of boxes.rows) {
       const e = get(b.customerId);

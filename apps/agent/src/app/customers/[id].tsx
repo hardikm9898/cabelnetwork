@@ -227,6 +227,21 @@ export default function CustomerScreen() {
         </View>
       </Row>
       <Button testID="rebill-button" title={`↻ ${t('rebill')}`} variant="secondary" onPress={() => router.push({ pathname: '/rebill/[id]', params: { id: c.id } })} />
+      {c.billing && (
+        <Row style={{ gap: 10 }}>
+          {c.billing.mode === 'MANUAL' && (
+            <View style={{ flex: 1 }}>
+              <Button testID="make-bill-button" title={`+ ${t('makeBill')}`} variant="secondary" onPress={() => router.push({ pathname: '/make-bill/[id]', params: { id: c.id } })} />
+            </View>
+          )}
+          <View style={{ flex: 1 }}>
+            <Button testID="billing-mode-button" title={`${t('cableBill')}: ${t(c.billing.mode === 'AUTO' ? 'automatic' : 'manual')}`} variant="secondary" onPress={() => router.push({ pathname: '/billing-mode/[id]', params: { id: c.id } })} />
+          </View>
+        </Row>
+      )}
+      {(c.status === 'ACTIVE' || c.status === 'SUSPENDED') && (
+        <Button testID="deactivate-button" title={`✕ ${t('deactivate')}`} variant="secondary" onPress={() => router.push({ pathname: '/deactivate/[id]', params: { id: c.id } })} />
+      )}
 
       {c.internet ? (
         <Card>

@@ -89,6 +89,7 @@ export function buildList(customers: SyncCustomer[], header: SnapshotHeader | nu
       upcomingRate: c.upcomingRate ?? null,
       // Missing in lists downloaded by an older app version.
       internet: c.internet ?? null,
+      billing: c.billing ?? null,
       internetOutstanding: c.internetOutstanding ?? '0.00',
       };
     });

@@ -88,6 +88,13 @@ async function adminToken() {
 const paymentsByRef = (ref: string) =>
   query<{ id: string; recorded_offline: boolean; review_flags: string[]; collected_by: string; status: string }>('SELECT id, recorded_offline, review_flags, collected_by, status FROM payments WHERE provisional_ref = $1', [ref]);
 
+const istMonth = (n: number) => {
+  const d = new Date(Date.now() + 5.5 * 3_600_000);
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return d.toISOString().slice(0, 7);
+};
+
 test.describe.serial('agent app', () => {
   test('first sign-in: replace the temporary password, then set a PIN', async ({ page }) => {
     await signIn(page, state.newAgent.mobile, state.newAgent.tempPassword);
@@ -417,12 +424,6 @@ test.describe.serial('agent app', () => {
 
   test('add a customer in a new society of a new area, billed from last month', async ({ page }) => {
     await start(page, 0);
-    const istMonth = (n: number) => {
-      const d = new Date(Date.now() + 5.5 * 3_600_000);
-      d.setUTCDate(1);
-      d.setUTCMonth(d.getUTCMonth() + n);
-      return d.toISOString().slice(0, 7);
-    };
     const code = `E2E${Date.now() % 1_000_000}`;
     await page.getByTestId('go-add-customer').click();
     await page.getByTestId('add-name').fill('Kiran Patel');
@@ -483,6 +484,57 @@ test.describe.serial('agent app', () => {
     expect(cancelled.some((c) => c.cancel_reason.includes('Agreed a different charge'))).toBe(true);
     await page.getByTestId('rebill-back').click();
     await expect(page.getByTestId('rebill-button')).toBeVisible();
+  });
+
+  test('manual bill, make bill, back to automatic, then deactivate', async ({ page }) => {
+    const [c] = await query<{ id: string; code: string }>(
+      `SELECT c.id, c.customer_code AS code FROM customers c JOIN customer_current_agent ca ON ca.customer_id = c.id
+         JOIN customer_subscriptions s ON s.customer_id = c.id AND s.status = 'ACTIVE' AND s.billing_mode = 'AUTO'
+        WHERE ca.agent_id = $1 AND c.status = 'ACTIVE' ORDER BY c.customer_code DESC OFFSET 2 LIMIT 1`,
+      [state.agents[0]!.id],
+    );
+    const sub = async () => (await query<{ mode: string; status: string }>(`SELECT billing_mode::text AS mode, status::text AS status FROM customer_subscriptions WHERE customer_id = $1`, [c!.id]))[0];
+    await start(page, 0);
+    await page.getByTestId('go-list').click();
+    await page.getByTestId('filter-all').click();
+    await page.getByTestId('search').fill(c!.code);
+    await page.getByRole('button', { name: new RegExp(c!.code) }).first().click();
+
+    await expect(page.getByTestId('make-bill-button')).toHaveCount(0);
+    await page.getByTestId('billing-mode-button').click();
+    await page.getByTestId('confirm-mode').click();
+    await expect(page.getByTestId('mode-changed')).toContainText('Manual');
+    expect(await sub()).toEqual({ mode: 'MANUAL', status: 'ACTIVE' });
+    await page.getByTestId('action-back').click();
+
+    await expect(page.getByTestId('billing-mode-button')).toContainText('Manual');
+    await page.screenshot({ path: 'test-results/agent-buttons.png', fullPage: true });
+    await page.getByTestId('make-bill-button').click();
+    await page.getByTestId(`bill-month-${istMonth(1)}`).click();
+    await page.screenshot({ path: 'test-results/agent-make-bill.png', fullPage: true });
+    await page.getByTestId('confirm-bill').click();
+    await expect(page.getByTestId('bill-made')).toBeVisible();
+    const bills = await query(`SELECT 1 FROM invoices WHERE customer_id = $1 AND kind = 'SUBSCRIPTION' AND status <> 'CANCELLED' AND to_char(period_start, 'YYYY-MM') = $2`, [c!.id, istMonth(1)]);
+    expect(bills).toHaveLength(1);
+    await page.getByTestId('action-back').click();
+
+    await page.getByTestId('billing-mode-button').click();
+    await page.screenshot({ path: 'test-results/agent-billing-mode.png', fullPage: true });
+    await page.getByTestId('confirm-mode').click();
+    await expect(page.getByTestId('mode-changed')).toContainText('Automatic');
+    await page.getByTestId('action-back').click();
+
+    await page.getByTestId('deactivate-button').click();
+    await expect(page.getByTestId('confirm-deactivate')).toBeDisabled();
+    await page.getByTestId('deactivate-reasonLeftArea').click();
+    await page.screenshot({ path: 'test-results/agent-deactivate.png', fullPage: true });
+    await page.getByTestId('confirm-deactivate').click();
+    await expect(page.getByTestId('deactivated')).toBeVisible();
+    await page.getByTestId('action-back').click();
+    await expect(page.getByTestId('deactivate-button')).toHaveCount(0);
+    await expect(page.getByTestId('billing-mode-button')).toHaveCount(0);
+    expect(await sub()).toMatchObject({ status: 'ENDED' });
+    expect(await query(`SELECT status::text AS status, status_reason AS reason FROM customers WHERE id = $1`, [c!.id])).toEqual([{ status: 'INACTIVE', reason: 'Moved away' }]);
   });
 
   test('internet: the plan and split dues are shown, and money can be collected for internet only', async ({ page }) => {

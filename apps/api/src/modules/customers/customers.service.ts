@@ -570,7 +570,8 @@ export class CustomersService {
       reactivate: { from: ['INACTIVE'], to: 'ACTIVE' },
     };
     const t = transitions[action];
-    return this.db.transaction().execute(async (trx) => {
+    await this.access.assertCanAccess(actor, id);
+    const result = await this.db.transaction().execute(async (trx) => {
       const before = await trx.selectFrom('customers').select(['id', 'status']).where('id', '=', id).forUpdate().executeTakeFirst();
       if (!before) throw notFound('CUSTOMER_NOT_FOUND', 'Customer not found');
       if (!t.from.includes(before.status)) {
@@ -598,6 +599,16 @@ export class CustomersService {
       });
       return this.detail(trx, id);
     });
+    if (actor.role === 'AGENT') {
+      const c = await this.db.selectFrom('customers').select(['name', 'customerCode']).where('id', '=', id).executeTakeFirstOrThrow();
+      await this.notifications.notifyOffice(this.db, {
+        type: 'CUSTOMER_DEACTIVATED_BY_AGENT',
+        title: 'Customer deactivated by agent',
+        body: `${actor.fullName} deactivated ${c.name} (${c.customerCode}): ${reason}`,
+        data: { customerId: id },
+      });
+    }
+    return result;
   }
 
   /** Set-top box swap: closes the active connection(s) and opens the new one. History kept. */

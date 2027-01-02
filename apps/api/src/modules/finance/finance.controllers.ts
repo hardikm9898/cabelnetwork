@@ -39,6 +39,8 @@ import {
   rebillRequest,
   RebillRequest,
   reversePaymentRequest,
+  setBillingModeRequest,
+  SetBillingModeRequest,
   setMonthlyChargeRequest,
   SetMonthlyChargeRequest,
   submitHandoverRequest,
@@ -156,7 +158,16 @@ export class CustomerFinanceController {
     return this.subscriptions.create(id, body, user);
   }
 
-  @RequirePermissions('billing:manage')
+  /** Cable bill automatic or manual (agents: their own customers). */
+  @RequirePermissions('billing:manual')
+  @Post('billing-mode')
+  @HttpCode(200)
+  billingMode(@CurrentUser() user: AuthUser, @Param('customerId', ParseUUIDPipe) id: string, @ZodBody(setBillingModeRequest) body: SetBillingModeRequest) {
+    return this.subscriptions.setBillingMode(id, body, user);
+  }
+
+  /** "Make bill" for a customer billed by hand (agents: their own customers). */
+  @RequirePermissions('billing:manual')
   @Idempotent()
   @Post('invoices')
   manualInvoice(@CurrentUser() user: AuthUser, @Param('customerId', ParseUUIDPipe) id: string, @ZodBody(manualInvoiceRequest) body: ManualInvoiceRequest) {

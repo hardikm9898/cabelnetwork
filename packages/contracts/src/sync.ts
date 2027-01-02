@@ -191,6 +191,8 @@ export interface SyncCustomer {
   monthlyRate: string | null;
   /** A charge that starts later (changed for the next bill, or an imported customer's first rate). */
   upcomingRate: { monthlyRate: string; from: string } | null;
+  /** How the live cable plan is billed; null without one (never billed, or billing ended). */
+  billing: { mode: 'AUTO' | 'MANUAL'; anchorDay: number; intervalMonths: number } | null;
   outstanding: string;
   advance: string;
   oldestDueDate: string | null;

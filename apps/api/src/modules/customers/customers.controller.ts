@@ -71,7 +71,8 @@ export class CustomersController {
     return this.customers.update(id, body, user);
   }
 
-  @RequirePermissions('customers:manage')
+  /** Office: any customer. Agents: their own customers; the office reactivates. */
+  @RequirePermissions('customers:deactivate')
   @Post(':id/deactivate')
   @HttpCode(200)
   deactivate(

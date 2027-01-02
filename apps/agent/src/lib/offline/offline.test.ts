@@ -37,6 +37,7 @@ const customer = (over: Partial<SyncCustomer> = {}): SyncCustomer => ({
   openInvoices: [{ id: randomUUID(), label: 'Sep 2026', dueDate: '2026-09-11', balance: '400.00', service: 'CABLE' }],
   internetOutstanding: '0.00',
   internet: null,
+  billing: null,
   pendingVerification: '0.00',
   lastPaymentDate: null,
   lastPaymentAmount: null,

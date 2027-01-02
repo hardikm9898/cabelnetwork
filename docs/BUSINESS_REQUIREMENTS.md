@@ -25,7 +25,9 @@ A local cable TV operator in the Chandlodia / Gota area of Ahmedabad (per the cu
 | Dashboard (business-wide) | ✓ | ✓ | own only |
 | Customers: view | all | all | assigned (incl. temporary) |
 | Customers: create | ✓ | ✓ | ✓ — assigned to the agent who adds it; the office is notified (owner's request 2026-11-30) |
-| Customers: deactivate/delete | ✓ | ✓ | ✗ |
+| Customers: deactivate | ✓ | ✓ | assigned customers, with a reason; the office is notified (owner's request 2027-01-02) |
+| Customers: reactivate, delete | ✓ | ✓ | ✗ |
+| Cable bill automatic/manual, make a bill by hand | ✓ | ✓ | assigned customers; the office is notified (owner's request 2027-01-02) |
 | Customers: edit details (name, mobiles, address, ID, STB/MQ, notes) | ✓ | ✓ | assigned customers (not the society; owner's request 2026-11-24) |
 | Monthly charge (from the next bill) | ✓ | ✓ | assigned customers; the office is notified |
 | Billing config (terms, suspensions, back-dated rates) | ✓ | ✓ | ✗ |

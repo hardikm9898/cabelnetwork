@@ -17,6 +17,7 @@ describe('permissions', () => {
     expect(hasPermission('AGENT', 'customers:read:assigned')).toBe(true);
     expect(hasPermission('AGENT', 'customers:read:all')).toBe(false);
     expect(hasPermission('AGENT', 'customers:manage')).toBe(false);
+    expect(hasPermission('AGENT', 'billing:manage')).toBe(false);
     expect(hasPermission('AGENT', 'assignments:manage')).toBe(false);
     expect(canReadAllCustomers('AGENT')).toBe(false);
   });

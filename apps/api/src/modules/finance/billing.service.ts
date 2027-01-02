@@ -369,9 +369,10 @@ export class BillingService {
     });
   }
 
-  /** Manual invoice for a MANUAL-mode subscription (admin chooses the period). */
+  /** Bill made by hand for a MANUAL-mode subscription (agents: their own customers; the office is told). */
   async createManual(customerId: string, input: ManualInvoiceRequest, actor: AuthUser) {
-    return this.db.transaction().execute(async (trx) => {
+    await this.access.assertCanAccess(actor, customerId);
+    const invoice = await this.db.transaction().execute(async (trx) => {
       await this.ledger.lockCustomer(trx, customerId);
       const sub = await trx
         .selectFrom('customerSubscriptions')
@@ -419,6 +420,16 @@ export class BillingService {
       await this.audit.record(trx, { action: 'invoice.manual_created', entityType: 'invoice', entityId: id, after: { ...period, months: input.months } });
       return this.detail(trx, id);
     });
+    if (actor.role === 'AGENT') {
+      const c = await this.db.selectFrom('customers').select(['name', 'customerCode']).where('id', '=', customerId).executeTakeFirstOrThrow();
+      await this.notifications.notifyOffice(this.db, {
+        type: 'BILL_MADE_BY_AGENT',
+        title: 'Bill made by agent',
+        body: `${actor.fullName} made bill ${invoice.invoiceNumber} of ₹${invoice.total} for ${c.name} (${c.customerCode}), ${invoice.periodStart} to ${invoice.periodEnd}`,
+        data: { customerId },
+      });
+    }
+    return invoice;
   }
 
   /**

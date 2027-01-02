@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import type {
   ChangeRateRequest,
   CreateSubscriptionRequest,
+  SetBillingModeRequest,
   SetMonthlyChargeRequest,
   SuspendRequest,
   UpdateSubscriptionTermsRequest,
@@ -85,6 +86,26 @@ export class SubscriptionsService {
           data: { customerId },
         },
       );
+    }
+    return result;
+  }
+
+  /** Cable bill automatic or manual (agents: their own customers; the office is told). */
+  async setBillingMode(customerId: string, input: SetBillingModeRequest, actor: AuthUser) {
+    await this.access.assertCanAccess(actor, customerId);
+    const live = await this.db.selectFrom('customerSubscriptions').select(['id', 'billingMode']).where('customerId', '=', customerId).where('status', '!=', 'ENDED').executeTakeFirst();
+    if (!live) throw unprocessable('NO_SUBSCRIPTION', 'Customer has no live subscription');
+    if (live.billingMode === input.billingMode) return this.describe(this.db, live.id);
+    const auto = input.billingMode === 'AUTO';
+    const result = await this.updateTerms(live.id, { ...input, reason: auto ? 'Changed to automatic bills' : 'Changed to manual bills' }, actor);
+    if (actor.role === 'AGENT') {
+      const c = await this.db.selectFrom('customers').select(['name', 'customerCode']).where('id', '=', customerId).executeTakeFirstOrThrow();
+      await this.notifications.notifyOffice(this.db, {
+        type: 'BILLING_MODE_CHANGED_BY_AGENT',
+        title: 'Cable bill mode changed by agent',
+        body: `${actor.fullName} changed the cable bill of ${c.name} (${c.customerCode}) to ${auto ? `automatic from ${result.nextPeriodStart}` : 'manual'}`,
+        data: { customerId },
+      });
     }
     return result;
   }

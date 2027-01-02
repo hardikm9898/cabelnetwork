@@ -76,6 +76,10 @@ export const updateSubscriptionTermsRequest = z
   .extend({ reason });
 export type UpdateSubscriptionTermsRequest = z.infer<typeof updateSubscriptionTermsRequest>;
 
+/** Cable bill made by itself or by hand, per customer (`autoFrom`: see the terms above). */
+export const setBillingModeRequest = z.object({ billingMode: z.enum(BILLING_MODES), autoFrom: z.enum(AUTO_FROM).optional() });
+export type SetBillingModeRequest = z.infer<typeof setBillingModeRequest>;
+
 export const suspendRequest = z
   .object({ fromDate: businessDate, toDate: businessDate.nullish(), reason })
   .refine((v) => !v.toDate || v.toDate >= v.fromDate, { message: 'End date is before start date', path: ['toDate'] });

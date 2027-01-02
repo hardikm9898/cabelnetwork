@@ -53,6 +53,9 @@ function Navigator() {
         <Stack.Screen name="edit-customer/[id]" options={{ title: t('editCustomer') }} />
         <Stack.Screen name="add-customer" options={{ title: t('newCustomer') }} />
         <Stack.Screen name="rebill/[id]" options={{ title: t('rebill') }} />
+        <Stack.Screen name="make-bill/[id]" options={{ title: t('makeBill') }} />
+        <Stack.Screen name="billing-mode/[id]" options={{ title: t('cableBill') }} />
+        <Stack.Screen name="deactivate/[id]" options={{ title: t('deactivate') }} />
         <Stack.Screen name="internet/[id]" options={{ title: t('internetPlan') }} />
         <Stack.Screen name="places" options={{ title: t('societiesAreas') }} />
         <Stack.Screen name="delete-payment" options={{ title: t('deletePayment') }} />
